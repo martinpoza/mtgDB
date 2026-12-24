@@ -50,6 +50,14 @@ export interface Printing {
   usd_etched: number | null
 }
 
+/** A set, and how many of the listed cards it has. */
+export interface Edition {
+  code: string
+  name: string
+  released_at: string
+  cards: number
+}
+
 export interface NameMatch {
   oracle_id: string
   name: string
@@ -201,10 +209,8 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
   }
   if (!response.ok) {
     // The page is newer than the server that is still running behind it.
-    if (response.status === 405) {
-      throw new ApiError(405, OUTDATED)
-    }
     const detail = (await response.json().catch(() => null))?.detail
+    if (response.status === 405 || detail === 'Not Found') throw new ApiError(response.status, OUTDATED)
     throw new ApiError(response.status,
       typeof detail === 'string' ? detail : `The server returned error ${response.status}`)
   }

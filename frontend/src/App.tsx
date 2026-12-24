@@ -7,6 +7,7 @@ import {
 } from './api'
 import { Ask } from './Ask'
 import { Collections, type Opened } from './Collections'
+import { EditionsDialog } from './EditionsDialog'
 import { EditDialog } from './EditDialog'
 import { Galaxy } from './Galaxy'
 import { Hero } from './Hero'
@@ -32,22 +33,28 @@ export function App() {
   const [history, setHistory] = useState<DayValue[]>([])
   const [adding, setAdding] = useState<{ card?: CatalogCard; deck?: string } | null>(null)
   const [importing, setImporting] = useState<string | null>(null) // name of the deck, '' for singles
+  const [changingEditions, setChangingEditions] = useState(false)
   const [message, setMessage] = useState('')
   const [asking, setAsking] = useState(false)
   const [editing, setEditing] = useState<Entry | null>(null)
   const [error, setError] = useState('')
   const reload = useCallback(() => setVersion((v) => v + 1), [])
 
-  const query = useCallback((offset: number, limit = PAGE_SIZE) => {
-    const params = new URLSearchParams({
-      sort: sort === 'price' && currency === 'usd' ? 'price_usd' : sort,
-      limit: String(limit),
-      offset: String(offset),
-    })
+  /** The cards of the open list that match the filters. */
+  const listed = useCallback(() => {
+    const params = new URLSearchParams()
     for (const [key, value] of Object.entries(filters)) if (value) params.set(key, String(value))
     if (opened && opened !== 'all') params.set('deck', opened)
+    return params
+  }, [filters, opened])
+
+  const query = useCallback((offset: number, limit = PAGE_SIZE) => {
+    const params = listed()
+    params.set('sort', sort === 'price' && currency === 'usd' ? 'price_usd' : sort)
+    params.set('limit', String(limit))
+    params.set('offset', String(offset))
     return `/collection?${params}`
-  }, [filters, sort, currency, opened])
+  }, [listed, sort, currency])
   const latest = useRef(query)
   latest.current = query
   const loaded = useRef({ query, count: 0 })
@@ -192,7 +199,8 @@ export function App() {
 
         {stats && (
           <Collections stats={stats} currency={currency} opened={opened} searching={!!filters.q} loaded={!!page}
-            onOpen={open} onChanged={reload} onAdd={(deck) => setAdding({ deck })} onImport={setImporting}>
+            onOpen={open} onChanged={reload} onAdd={(deck) => setAdding({ deck })} onImport={setImporting}
+            onEditions={() => setChangingEditions(true)}>
             <search className="filters">
               <ManaFilter counts={shown?.colors} value={filters.color} onChange={(color) => filter({ color })} />
               <div className="selects">
@@ -288,6 +296,11 @@ export function App() {
           } : { deck: adding.deck ?? '' },
         }}
         onAdded={reload} onClose={() => setAdding(null)} />}
+      {changingEditions && !!page?.cards && <EditionsDialog filters={listed().toString()} cards={page.cards}
+        filtered={filtered} currency={currency} onClose={() => setChangingEditions(false)}
+        list={opened === 'all' ? 'your collection' : opened === '0' ? 'your singles'
+          : decks.find((d) => String(d.id) === opened)?.name ?? ''}
+        onChanged={(text) => { setChangingEditions(false); changed(text) }} />}
       {importing !== null && <ImportDialog decks={decks} initialDeck={importing} onClose={() => setImporting(null)}
         onImported={(text) => { setImporting(null); changed(text) }} />}
       {message && <p className="toast" role="status">{message}</p>}

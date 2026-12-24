@@ -42,8 +42,9 @@ def like(text: str) -> str:
     return f"%{escaped}%"
 
 
-def search(conn, q="", color="", rarity="", set_code="", location=None,
-           unconfirmed=False, sort="added", limit=60, offset=0, deck=None) -> dict:
+def conditions(q="", color="", rarity="", set_code="", location=None, unconfirmed=False,
+               deck=None) -> tuple[str, list]:
+    """The WHERE of a list of entries, and its values."""
     where, args = ["1=1"], []
     if q.strip():
         where.append(
@@ -74,7 +75,11 @@ def search(conn, q="", color="", rarity="", set_code="", location=None,
     if deck is not None:  # 0: not in a deck
         where.append("COALESCE(e.deck_id, 0) = ?")
         args.append(deck)
-    condition = " WHERE " + " AND ".join(where)
+    return " WHERE " + " AND ".join(where), args
+
+
+def search(conn, filters: dict, sort="added", limit=60, offset=0) -> dict:
+    condition, args = conditions(**filters)
     totals = conn.execute(
         f"SELECT COUNT(*) AS entries, COALESCE(SUM(e.quantity), 0) AS cards, "
         f"COALESCE(SUM(e.quantity * {unit_price('eur')}), 0) AS eur, "
@@ -123,7 +128,7 @@ def default_printing(conn: sqlite3.Connection, oracle_id: str, lang: str = "en",
         "set_type NOT IN ('expansion', 'core', 'commander', 'masters', 'draft_innovation', 'starter'), "
         "(:lang = 'es' AND name_es IS NULL), promo, "
         f"{price} IS NULL, "
-        "released_at DESC, CAST(collector_number AS INTEGER), id LIMIT 1",
+        "released_at DESC, collector_number NOT GLOB '[0-9]*', CAST(collector_number AS INTEGER), id LIMIT 1",
         {"oracle_id": oracle_id, "lang": lang, "finish": finish},
     ).fetchone()
 
@@ -166,6 +171,40 @@ def move(conn: sqlite3.Connection, entry: dict, deck_id: int | None, copies: int
     conn.execute("UPDATE collection SET quantity = quantity - ? WHERE id = ?", (copies, entry["id"]))
     columns = {k: entry[k] for k in (*IDENTITY, "notes")}
     return add(conn, columns | {"deck_id": deck_id, "quantity": copies} | changes)
+
+
+def editions(conn: sqlite3.Connection, filters: dict) -> list[dict]:
+    """Sets that have some of the listed cards, the ones with most of them first."""
+    condition, args = conditions(**filters)
+    rows = conn.execute(
+        "WITH listed AS (SELECT e.id, e.quantity, c.oracle_id FROM collection e "
+        f"JOIN cards c ON c.id = e.card_id LEFT JOIN decks d ON d.id = e.deck_id {condition}), "
+        "found AS (SELECT DISTINCT l.id, l.quantity, p.set_code, p.set_name, "
+        "MIN(p.released_at) OVER (PARTITION BY p.set_code) AS released_at "
+        "FROM listed l JOIN cards p ON p.oracle_id = l.oracle_id) "
+        "SELECT set_code AS code, set_name AS name, released_at, SUM(quantity) AS cards "
+        "FROM found GROUP BY set_code ORDER BY cards DESC, released_at DESC, name", args)
+    return [dict(r) for r in rows]
+
+
+def in_edition(conn: sqlite3.Connection, filters: dict, set_code: str) -> dict:
+    """The listed cards with the versions of them in a set, the best guess first."""
+    condition, args = conditions(**filters)
+    found, missing = [], []
+    for row in conn.execute(f"{ENTRY} {condition} ORDER BY c.name COLLATE NOCASE, e.id", args).fetchall():
+        versions = conn.execute(
+            "SELECT id, name, name_es, set_code, set_name, collector_number, released_at, finishes, image, "
+            "image_es, eur, eur_foil, eur_etched, usd, usd_foil, usd_etched FROM cards "
+            "WHERE oracle_id = ? AND set_code = ? "
+            # Its present version stays. If not, the ordinary one: the lowest number.
+            "ORDER BY id != ?, instr(',' || finishes || ',', ',' || ? || ',') = 0, promo, "
+            "collector_number NOT GLOB '[0-9]*', CAST(collector_number AS INTEGER), collector_number",
+            (row["oracle_id"], set_code, row["card_id"], row["finish"])).fetchall()
+        if versions:
+            found.append({"entry": dict(row), "versions": [dict(v) for v in versions]})
+        else:
+            missing.append(dict(row))
+    return {"found": found, "missing": missing}
 
 
 def deck_id(conn: sqlite3.Connection, name: str) -> int | None:

@@ -7,7 +7,7 @@ import { Arrow } from './MoveMenu'
 export type Opened = string | null
 
 /** One row for all cards, each deck and the singles. The open one shows its list, given as children. */
-export function Collections({ stats, currency, opened, searching, loaded, children, onOpen, onChanged, onAdd, onImport }: {
+export function Collections({ stats, currency, opened, searching, loaded, children, onOpen, onChanged, onAdd, onImport, onEditions }: {
   stats: Stats
   currency: Currency
   opened: Opened
@@ -18,6 +18,7 @@ export function Collections({ stats, currency, opened, searching, loaded, childr
   onChanged: () => void
   onAdd: (deck: string) => void
   onImport: (deck: string) => void
+  onEditions: () => void
 }) {
   const [creating, setCreating] = useState(false)
   const open = useRef<HTMLLIElement>(null)
@@ -57,8 +58,11 @@ export function Collections({ stats, currency, opened, searching, loaded, childr
             </button>
             {opened === id && (
               <div className="opened">
+                {!deck && summary.cards > 0 && (
+                  <div className="deck-actions"><button className="flush" onClick={onEditions}>Change editions</button></div>
+                )}
                 {deck && (
-                  <DeckActions deck={deck} onAdd={() => onAdd(deck.name)} onImport={() => onImport(deck.name)}
+                  <DeckActions deck={deck} onEditions={onEditions} onAdd={() => onAdd(deck.name)} onImport={() => onImport(deck.name)}
                     onChanged={onChanged} onDeleted={() => { onOpen(null); onChanged() }} />
                 )}
                 {deck && !deck.cards
@@ -103,10 +107,11 @@ function CreateDeck({ onCreated, onClose }: { onCreated: (id: number) => void; o
   )
 }
 
-function DeckActions({ deck, onAdd, onImport, onChanged, onDeleted }: {
+function DeckActions({ deck, onAdd, onImport, onEditions, onChanged, onDeleted }: {
   deck: Deck
   onAdd: () => void
   onImport: () => void
+  onEditions: () => void
   onChanged: () => void
   onDeleted: () => void
 }) {
@@ -144,6 +149,7 @@ function DeckActions({ deck, onAdd, onImport, onChanged, onDeleted }: {
         <>
           <button className="primary" onClick={onAdd}>Add cards</button>
           <button onClick={onImport}>Import a list</button>
+          {deck.cards > 0 && <button onClick={onEditions}>Change editions</button>}
           <button className="quiet" onClick={() => { setName(deck.name); setMode('rename') }}>Rename</button>
           <button className="quiet" onClick={() => setMode('delete')}>Delete deck</button>
         </>

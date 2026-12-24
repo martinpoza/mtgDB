@@ -120,7 +120,8 @@ class _Names:
 def _printing(conn, oracle_id: str, edition: str, number: str) -> sqlite3.Row | None:
     return conn.execute(
         "SELECT * FROM cards WHERE oracle_id = ? AND (set_code = ? OR set_name = ? COLLATE NOCASE) "
-        "AND (? = '' OR collector_number = ? COLLATE NOCASE) ORDER BY CAST(collector_number AS INTEGER) LIMIT 1",
+        "AND (? = '' OR collector_number = ? COLLATE NOCASE) "
+        "ORDER BY collector_number NOT GLOB '[0-9]*', CAST(collector_number AS INTEGER) LIMIT 1",
         (oracle_id, edition.lower(), edition, number, number)).fetchone()
 
 

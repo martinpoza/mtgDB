@@ -130,9 +130,7 @@ def printings(conn: Conn, oracle_id: str):
     return [dict(r) for r in rows]
 
 
-@app.get("/api/collection")
-def list_collection(
-    conn: Conn,
+def list_filters(
     q: str = "",
     color: Literal["", "W", "U", "B", "R", "G", "C", "M"] = "",
     rarity: str = "",
@@ -140,13 +138,59 @@ def list_collection(
     location: str | None = None,
     deck: int | None = Query(None, description="Deck id, or 0 for cards that are not in a deck"),
     unconfirmed: bool = False,
+) -> dict:
+    return locals()
+
+
+Filters = Annotated[dict, Depends(list_filters)]
+
+
+@app.get("/api/collection")
+def list_collection(
+    conn: Conn,
+    filters: Filters,
     sort: Literal["added", "name", "price", "price_usd", "set", "quantity"] = "added",
     limit: int = Query(60, ge=1, le=200),
     offset: int = Query(0, ge=0),
 ):
-    return collection.search(
-        conn, q, color, rarity, set_code, location, unconfirmed, sort, limit, offset, deck
-    )
+    return collection.search(conn, filters, sort, limit, offset)
+
+
+@app.get("/api/editions")
+def editions(conn: Conn, filters: Filters):
+    return collection.editions(conn, filters)
+
+
+@app.get("/api/editions/{code}")
+def in_edition(conn: Conn, filters: Filters, code: str):
+    """What changing the listed cards to this set would do. Saves nothing."""
+    return collection.in_edition(conn, filters, code)
+
+
+class NewEdition(BaseModel):
+    id: int
+    card_id: str
+
+
+class NewEditions(BaseModel):
+    items: list[NewEdition] = Field(min_length=1)
+
+
+@app.post("/api/editions")
+def change_editions(conn: Conn, body: NewEditions):
+    """All or nothing: an error leaves the collection as it was."""
+    # Read first. Entries that become identical merge, and then only these copies must change.
+    entries = [(collection.get(conn, item.id), find_card(conn, item.card_id)) for item in body.items]
+    for before, card in entries:
+        if not before:
+            raise HTTPException(404, "One of the cards is no longer in your collection")
+        if card["oracle_id"] != before["oracle_id"]:
+            raise HTTPException(422, "That printing belongs to a different card")
+    for before, card in entries:
+        finish = before["finish"] if before["finish"] in card["finishes"].split(",") else pick_finish(card, None)
+        collection.move(conn, collection.get(conn, before["id"]), before["deck_id"], before["quantity"],
+                        card_id=card["id"], finish=finish, confirmed=1)
+    return {"changed": sum(before["quantity"] for before, _ in entries)}
 
 
 @app.get("/api/collection/stats")

@@ -123,6 +123,8 @@ main { padding-inline: var(--gutter); transition: margin-right 0.25s ease-out; }
 .found strong { display: block; font: 400 1.5rem/1.4 var(--display); color: var(--ink); }
 .found .quiet { padding-left: 0; }
 
+.flush { padding-left: 0; }
+
 /* Where a card is, and the arrow that moves it */
 .move { position: relative; }
 .move-button { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; width: 100%; padding: 0; font-size: 0.9375rem; text-align: left; color: var(--soft); }
@@ -139,6 +141,15 @@ main { padding-inline: var(--gutter); transition: margin-right 0.25s ease-out; }
 .move-menu form { display: flex; gap: 0.5rem; }
 .toast { position: fixed; left: 50%; bottom: 1.5rem; z-index: 3; pointer-events: none; max-width: calc(100vw - 2rem); padding: 0.75rem 1.5rem; translate: -50%; border: 1px solid rgb(227 199 149 / 0.42); border-radius: 2rem; background: rgb(8 7 5 / 0.95); box-shadow: 0 10px 40px #000; animation: appear 0.25s; }
 
+/* Change editions */
+.set-list { max-height: 24rem; overflow-y: auto; }
+.set-list button { display: flex; align-items: center; justify-content: space-between; gap: 1rem; width: 100%; padding: 0.55rem 0.5rem 0.55rem 0; text-align: left; border-top: 1px solid var(--line); }
+.set-list .price { color: var(--soft); }
+.review b { font-weight: 400; }
+.review select { width: auto; max-width: 9rem; }
+.review label.check { flex: 1; align-items: center; }
+.review label.check input { margin: 0; }
+
 /* Import a list */
 dialog textarea { width: 100%; font-size: 1rem; color: var(--ink); resize: vertical; }
 input[type='file'] { border: 0; }
@@ -148,7 +159,7 @@ input[type='checkbox'] { flex: none; width: 1.1rem; height: 1.1rem; min-height: 
 .review li { display: flex; align-items: center; gap: 0.9rem; padding-block: 0.45rem; border-top: 1px solid var(--line); }
 .review img { width: 2.4rem; aspect-ratio: 488 / 680; border-radius: 0.15rem; object-fit: cover; }
 .review span { flex: 1; }
-.review input { width: 3.5rem; text-align: right; }
+.review input[type='number'] { width: 3.5rem; text-align: right; }
 .review .note { color: var(--gold); }
 .problems ul { max-height: 10rem; overflow-y: auto; }
 .problems li { padding-block: 0.35rem; }
@@ -187,6 +198,7 @@ input[type='checkbox'] { flex: none; width: 1.1rem; height: 1.1rem; min-height: 
 /* Dialogs */
 dialog { width: min(60rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); padding: 1.5rem 1.75rem 0; color: inherit; background: var(--raised); border: 1px solid var(--line); border-radius: 1rem; box-shadow: 0 30px 120px #000, 0 0 90px rgb(227 199 149 / 0.05); }
 dialog:not(:has(.card-form)) { width: min(38rem, calc(100vw - 2rem)); padding-bottom: 1.5rem; }
+dialog:not(:has(.card-form)):has(footer) { padding-bottom: 0; }
 dialog::backdrop { background: rgb(0 0 0 / 0.6); }
 dialog header { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 0.75rem; }
 dialog h2, .ask h2 { font: 400 2rem/1.15 var(--display); letter-spacing: -0.015em; }
@@ -277,6 +289,8 @@ dialog label > input, dialog label > select { font-size: 1rem; color: var(--ink)
   .selects { width: 100%; }
   .selects > *, .filters > select { flex: 1 1 40%; max-width: none; }
   .grid { gap: 1.75rem 1rem; }
+  .review li:has(.check) { flex-wrap: wrap; justify-content: flex-end; gap: 0.25rem 1rem; }
+  .review label.check { flex-basis: 100%; }
   .collections h2 { flex-basis: 100%; }
   .collections > header button:first-of-type { margin-left: -0.5rem; }
   .collections > ul > li { scroll-margin-top: 8.5rem; }
