@@ -38,6 +38,7 @@ class NewEntry(BaseModel):
     condition: Condition = "NM"
     lang: Lang = "en"
     location: str = Field("", max_length=100)
+    deck: str = Field("", max_length=100)  # Created if there is none with this name.
     notes: str = Field("", max_length=2000)
 
 
@@ -48,6 +49,8 @@ class EntryChanges(BaseModel):
     condition: Condition | None = None
     lang: Lang | None = None
     location: str | None = Field(None, max_length=100)
+    deck: str | None = Field(None, max_length=100)  # '' takes it out of its deck.
+    deck_copies: int | None = Field(None, ge=1)  # How many change deck. All, if not given.
     notes: str | None = Field(None, max_length=2000)
     confirmed: bool | None = None
 
@@ -134,13 +137,14 @@ def list_collection(
     rarity: str = "",
     set_code: str = "",
     location: str | None = None,
+    deck: int | None = Query(None, description="Deck id, or 0 for cards that are not in a deck"),
     unconfirmed: bool = False,
     sort: Literal["added", "name", "price", "price_usd", "set", "quantity"] = "added",
     limit: int = Query(60, ge=1, le=200),
     offset: int = Query(0, ge=0),
 ):
     return collection.search(
-        conn, q, color, rarity, set_code, location, unconfirmed, sort, limit, offset
+        conn, q, color, rarity, set_code, location, unconfirmed, sort, limit, offset, deck
     )
 
 
@@ -160,11 +164,11 @@ def export_csv(conn: Conn):
     out = io.StringIO()
     writer = csv.writer(out)
     writer.writerow(["quantity", "name", "set", "collector_number", "finish", "condition",
-                     "lang", "location", "confirmed", "notes", "eur", "usd", "scryfall_id"])
+                     "lang", "location", "deck", "confirmed", "notes", "eur", "usd", "scryfall_id"])
     for r in conn.execute(f"{collection.ENTRY} ORDER BY c.name, e.id"):
         writer.writerow([r["quantity"], r["name"], r["set_code"], r["collector_number"],
-                         r["finish"], r["condition"], r["lang"], r["location"], r["confirmed"],
-                         r["notes"], r["eur"], r["usd"], r["card_id"]])
+                         r["finish"], r["condition"], r["lang"], r["location"], r["deck"] or "",
+                         r["confirmed"], r["notes"], r["eur"], r["usd"], r["card_id"]])
     # The BOM makes Excel read accents correctly.
     return Response("\ufeff" + out.getvalue(), media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": 'attachment; filename="mtgdb-collection.csv"'})
@@ -186,6 +190,7 @@ def add_entry(conn: Conn, new: NewEntry):
         "condition": new.condition,
         "lang": new.lang,
         "location": new.location.strip(),
+        "deck_id": collection.deck_id(conn, new.deck),
         "confirmed": int(new.card_id is not None),
         "quantity": new.quantity,
         "notes": new.notes.strip(),
@@ -198,6 +203,7 @@ def edit_entry(conn: Conn, entry_id: int, body: EntryChanges):
     if not current:
         raise HTTPException(404, "Entry not found")
     changes = body.model_dump(exclude_none=True)
+    deck, deck_copies = changes.pop("deck", None), changes.pop("deck_copies", None)
     for key in ("location", "notes"):
         if key in changes:
             changes[key] = changes[key].strip()
@@ -220,13 +226,37 @@ def edit_entry(conn: Conn, entry_id: int, body: EntryChanges):
         changes["confirmed"] = int(changes["confirmed"])
     elif "card_id" in changes:
         changes["confirmed"] = 1  # Choosing a printing settles the edition.
-    return collection.update(conn, current, changes)
+    entry = collection.update(conn, current, changes)
+    if deck is None:
+        return entry
+    return collection.move(conn, entry, collection.deck_id(conn, deck), deck_copies or entry["quantity"])
 
 
 @app.delete("/api/collection/{entry_id}", status_code=204)
 def delete_entry(conn: Conn, entry_id: int):
     if not conn.execute("DELETE FROM collection WHERE id = ?", (entry_id,)).rowcount:
         raise HTTPException(404, "Entry not found")
+
+
+class DeckName(BaseModel):
+    name: str = Field(min_length=1, max_length=100, pattern=r"\S")
+
+
+@app.patch("/api/decks/{deck_id}")
+def rename_deck(conn: Conn, deck_id: int, body: DeckName):
+    try:
+        changed = conn.execute("UPDATE decks SET name = ? WHERE id = ?", (body.name.strip(), deck_id))
+    except db.sqlite3.IntegrityError as error:
+        raise HTTPException(409, "You already have a deck with that name") from error
+    if not changed.rowcount:
+        raise HTTPException(404, "Deck not found")
+    return {"id": deck_id, "name": body.name.strip()}
+
+
+@app.delete("/api/decks/{deck_id}", status_code=204)
+def delete_deck(conn: Conn, deck_id: int):
+    if not collection.delete_deck(conn, deck_id):
+        raise HTTPException(404, "Deck not found")
 
 
 class Question(BaseModel):

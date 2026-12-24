@@ -99,6 +99,8 @@ def test_owned_cards_come_first(client, conn, monkeypatch):  # noqa: F811
     assert asked(client, "creatures I don't have")[1] == ["knight", "goyf"]
     assert asked(client, "creatures in the green box")[0].startswith("2 cards found")
     assert asked(client, "how may cards do i have in my collection?")[0] == "You have 2 cards, 1 different."
+    for question in ("haw many cards are in this page", "cuantas cartas hay en esta pagina"):
+        assert asked(client, question)[0] == "You have 2 cards, 1 different."
     assert asked(client, "how many elves do I have")[0].startswith("You have 2 cards, 1 different.")
     assert asked(client, "how much is my collection worth")[0] == "2 cards worth 0.60 euros in total."
     text, found = asked(client, "creaturs with vigilence that exist")

@@ -2,6 +2,7 @@
 
 import sqlite3
 
+from .db import COLLECTION_KEY
 from .text import normalize
 
 # Price of one copy, following the finish that is owned.
@@ -18,8 +19,9 @@ SELECT e.id, e.card_id, e.quantity, e.finish, e.condition, e.lang, e.location,
        c.oracle_id, c.name, c.name_es, c.set_code, c.set_name, c.collector_number,
        c.rarity, c.type_line, c.mana_cost, c.colors, c.finishes, c.scryfall_uri, c.artist,
        CASE WHEN e.lang = 'es' THEN COALESCE(c.image_es, c.image) ELSE c.image END AS image,
-       {unit_price('eur')} AS eur, {unit_price('usd')} AS usd
-FROM collection e JOIN cards c ON c.id = e.card_id
+       {unit_price('eur')} AS eur, {unit_price('usd')} AS usd,
+       e.deck_id, d.name AS deck
+FROM collection e JOIN cards c ON c.id = e.card_id LEFT JOIN decks d ON d.id = e.deck_id
 """
 
 # NULLS LAST and not "eur IS NULL": inside an expression, eur would be the non-foil price.
@@ -32,7 +34,7 @@ SORTS = {
     "quantity": "e.quantity DESC, c.name COLLATE NOCASE, e.id",
 }
 
-IDENTITY = ("card_id", "finish", "condition", "lang", "location", "confirmed")
+IDENTITY = ("card_id", "finish", "condition", "lang", "location", "confirmed", "deck_id")
 
 
 def like(text: str) -> str:
@@ -41,15 +43,16 @@ def like(text: str) -> str:
 
 
 def search(conn, q="", color="", rarity="", set_code="", location=None,
-           unconfirmed=False, sort="added", limit=60, offset=0) -> dict:
+           unconfirmed=False, sort="added", limit=60, offset=0, deck=None) -> dict:
     where, args = ["1=1"], []
     if q.strip():
         where.append(
             "(c.oracle_id IN (SELECT oracle_id FROM names WHERE norm LIKE ? ESCAPE '\\')"
-            " OR c.type_line LIKE ? ESCAPE '\\' OR e.notes LIKE ? ESCAPE '\\')"
+            " OR c.type_line LIKE ? ESCAPE '\\' OR e.notes LIKE ? ESCAPE '\\'"
+            " OR d.name LIKE ? ESCAPE '\\')"
         )
         # Punctuation alone normalizes to '', which must not match every name.
-        args += [like(normalize(q) or q), like(q.strip()), like(q.strip())]
+        args += [like(normalize(q) or q), *[like(q.strip())] * 3]
     if color == "C":
         where.append("c.colors = ''")
     elif color == "M":
@@ -68,13 +71,22 @@ def search(conn, q="", color="", rarity="", set_code="", location=None,
         args.append(location)
     if unconfirmed:
         where.append("e.confirmed = 0")
+    if deck is not None:  # 0: not in a deck
+        where.append("COALESCE(e.deck_id, 0) = ?")
+        args.append(deck)
     condition = " WHERE " + " AND ".join(where)
     totals = conn.execute(
         f"SELECT COUNT(*) AS entries, COALESCE(SUM(e.quantity), 0) AS cards, "
         f"COALESCE(SUM(e.quantity * {unit_price('eur')}), 0) AS eur, "
         f"COALESCE(SUM(e.quantity * {unit_price('usd')}), 0) AS usd "
-        f"FROM collection e JOIN cards c ON c.id = e.card_id {condition}", args
+        f"FROM collection e JOIN cards c ON c.id = e.card_id "
+        f"LEFT JOIN decks d ON d.id = e.deck_id {condition}", args
     ).fetchone()
+    places = conn.execute(
+        "SELECT d.name, SUM(e.quantity) AS cards FROM collection e JOIN cards c ON c.id = e.card_id "
+        f"LEFT JOIN decks d ON d.id = e.deck_id {condition} "
+        "GROUP BY d.id ORDER BY d.id IS NULL, d.name", args
+    ).fetchall()
     items = conn.execute(
         f"{ENTRY} {condition} ORDER BY {SORTS[sort]} LIMIT ? OFFSET ?", [*args, limit, offset]
     ).fetchall()
@@ -87,6 +99,7 @@ def search(conn, q="", color="", rarity="", set_code="", location=None,
         **dict(totals),
         "items": [dict(i) for i in items],
         "featured": dict(featured) if featured else None,
+        "places": [dict(p) for p in places],  # name None: not in a deck
     }
 
 
@@ -121,7 +134,7 @@ def add(conn: sqlite3.Connection, entry: dict) -> dict:
     row = conn.execute(
         f"INSERT INTO collection ({', '.join(columns)}) "
         f"VALUES ({', '.join(':' + c for c in columns)}) "
-        f"ON CONFLICT ({', '.join(IDENTITY)}) DO UPDATE SET "
+        f"ON CONFLICT ({COLLECTION_KEY}) DO UPDATE SET "
         "quantity = quantity + excluded.quantity, "
         "notes = CASE WHEN notes = '' OR notes = excluded.notes THEN excluded.notes "
         "WHEN excluded.notes = '' THEN notes ELSE notes || char(10) || excluded.notes END "
@@ -134,7 +147,7 @@ def update(conn: sqlite3.Connection, current: dict, changes: dict) -> dict:
     entry = {k: current[k] for k in (*IDENTITY, "quantity", "notes")} | changes
     twin = conn.execute(
         "SELECT id FROM collection WHERE id != :id AND "
-        + " AND ".join(f"{c} = :{c}" for c in IDENTITY), entry | {"id": current["id"]}
+        + " AND ".join(f"{c} IS :{c}" for c in IDENTITY), entry | {"id": current["id"]}
     ).fetchone()
     if twin:  # The edit made it identical to another entry: merge the two.
         conn.execute("DELETE FROM collection WHERE id = ?", (current["id"],))
@@ -144,6 +157,41 @@ def update(conn: sqlite3.Connection, current: dict, changes: dict) -> dict:
         entry | {"id": current["id"]},
     )
     return get(conn, current["id"])
+
+
+def move(conn: sqlite3.Connection, entry: dict, deck_id: int | None, copies: int) -> dict:
+    """Put some copies of an entry in a deck, or take them out. The others stay."""
+    if copies >= entry["quantity"]:
+        return update(conn, entry, {"deck_id": deck_id})
+    conn.execute("UPDATE collection SET quantity = quantity - ? WHERE id = ?", (copies, entry["id"]))
+    columns = {k: entry[k] for k in (*IDENTITY, "notes")}
+    return add(conn, columns | {"deck_id": deck_id, "quantity": copies})
+
+
+def deck_id(conn: sqlite3.Connection, name: str) -> int | None:
+    """The deck with that name, created if it is new. No name means no deck."""
+    if not name.strip():
+        return None
+    conn.execute("INSERT OR IGNORE INTO decks (name) VALUES (?)", (name.strip(),))
+    return conn.execute("SELECT id FROM decks WHERE name = ?", (name.strip(),)).fetchone()["id"]
+
+
+def decks(conn: sqlite3.Connection) -> list[dict]:
+    rows = conn.execute(
+        "SELECT d.id, d.name, COALESCE(SUM(e.quantity), 0) AS cards, "
+        f"COALESCE(SUM(e.quantity * {unit_price('eur')}), 0) AS eur, "
+        f"COALESCE(SUM(e.quantity * {unit_price('usd')}), 0) AS usd "
+        "FROM decks d LEFT JOIN collection e ON e.deck_id = d.id LEFT JOIN cards c ON c.id = e.card_id "
+        "GROUP BY d.id ORDER BY d.name COLLATE NOCASE"
+    )
+    return [dict(r) for r in rows]
+
+
+def delete_deck(conn: sqlite3.Connection, id: int) -> bool:
+    """Only the deck goes away. Its cards stay in the collection."""
+    for row in conn.execute("SELECT id FROM collection WHERE deck_id = ?", (id,)).fetchall():
+        update(conn, get(conn, row["id"]), {"deck_id": None})
+    return conn.execute("DELETE FROM decks WHERE id = ?", (id,)).rowcount > 0
 
 
 def stats(conn: sqlite3.Connection) -> dict:
@@ -173,6 +221,7 @@ def stats(conn: sqlite3.Connection) -> dict:
         "colors": dict(colors),
         "sets": [dict(s) for s in sets],
         "locations": [r["location"] for r in locations],
+        "decks": decks(conn),
     }
 
 

@@ -44,10 +44,11 @@ class CardQuery(BaseModel):
     released_from: str = ""
     released_to: str = ""
     format: str = ""
-    # These three only apply to the collection.
+    # These only apply to the collection.
     finish: Literal["", "nonfoil", "foil", "etched"] = ""
     language: Literal["", "en", "es"] = ""
     location: str = ""
+    deck: int | None = None  # Deck id. 0: not in a deck. -1: in any deck.
     sort: Literal["name", "price_high", "price_low", "newest", "power"] = "name"
 
 
@@ -142,6 +143,11 @@ def find(conn: sqlite3.Connection, query: CardQuery) -> dict:
         if query.location.strip():
             where.append("e.location LIKE ? ESCAPE '\\'")
             args.append(like(query.location.strip()))
+        if query.deck == -1:
+            where.append("e.deck_id IS NOT NULL")
+        elif query.deck is not None:
+            where.append("COALESCE(e.deck_id, 0) = ?")
+            args.append(query.deck)
         source = ENTRY.replace("SELECT e.id,", "SELECT e.id, c.cmc, c.power, c.released_at,", 1)
         matches = f"{source} WHERE {' AND '.join(where)}"
         copies = "quantity"
@@ -169,4 +175,8 @@ def find(conn: sqlite3.Connection, query: CardQuery) -> dict:
         f"COALESCE(SUM({copies} * eur), 0) AS eur FROM ({matches})", args).fetchone()
     items = conn.execute(
         f"SELECT * FROM ({matches}) ORDER BY {SORTS[query.sort]} LIMIT {MAX_ITEMS}", args).fetchall()
-    return {"scope": query.scope, **dict(totals), "items": [dict(i) for i in items]}
+    places = conn.execute(
+        f"SELECT deck AS name, SUM(quantity) AS cards FROM ({matches}) "
+        "GROUP BY deck_id ORDER BY deck IS NULL, deck", args
+    ).fetchall() if query.scope == "collection" else []
+    return {"scope": query.scope, **dict(totals), "places": [dict(p) for p in places], "items": [dict(i) for i in items]}

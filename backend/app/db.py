@@ -51,6 +51,12 @@ CREATE TABLE IF NOT EXISTS names (
     PRIMARY KEY (norm, oracle_id)
 ) WITHOUT ROWID;
 
+CREATE TABLE IF NOT EXISTS decks (
+    id         INTEGER PRIMARY KEY,
+    name       TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE TABLE IF NOT EXISTS collection (
     id        INTEGER PRIMARY KEY,
     card_id   TEXT NOT NULL REFERENCES cards(id),
@@ -62,7 +68,7 @@ CREATE TABLE IF NOT EXISTS collection (
     confirmed INTEGER NOT NULL,          -- 0: the edition is still a guess
     notes     TEXT NOT NULL DEFAULT '',
     added_at  TEXT NOT NULL DEFAULT (datetime('now')),
-    UNIQUE (card_id, finish, condition, lang, location, confirmed)
+    deck_id   INTEGER REFERENCES decks(id)  -- NULL: not in a deck
 );
 
 CREATE TABLE IF NOT EXISTS value_history (
@@ -74,6 +80,8 @@ CREATE TABLE IF NOT EXISTS value_history (
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
+# Copies that share all of this are one entry. An expression, because NULLs never clash.
+COLLECTION_KEY = "card_id, finish, condition, lang, location, confirmed, COALESCE(deck_id, 0)"
 
 # Columns added after the first release, for databases created before them.
 NEW_CARD_COLUMNS = ("oracle_text", "keywords", "formats", "power", "toughness", "artist")
@@ -91,6 +99,7 @@ def connect() -> sqlite3.Connection:
 def init() -> None:
     conn = connect()
     conn.executescript(SCHEMA)
+    _add_decks(conn)
     existing = {row["name"] for row in conn.execute("PRAGMA table_info(cards)")}
     missing = [c for c in NEW_CARD_COLUMNS if c not in existing]
     if missing:
@@ -100,6 +109,26 @@ def init() -> None:
             # Forces a refresh on start, which fills the new columns.
             conn.execute("DELETE FROM meta WHERE key = 'prices_updated_at'")
     conn.close()
+
+
+def _add_decks(conn: sqlite3.Connection) -> None:
+    """Collections from before decks have a rule in the table itself that ignores them.
+
+    SQLite cannot drop such a rule, so the rows move to a new table. All or nothing.
+    """
+    columns = [row["name"] for row in conn.execute("PRAGMA table_info(collection)")]
+    if "deck_id" not in columns:
+        create = SCHEMA[SCHEMA.index("CREATE TABLE IF NOT EXISTS collection"):]
+        create = create[:create.index(";")]
+        names = ", ".join(columns)
+        with conn:
+            conn.execute("BEGIN IMMEDIATE")
+            conn.execute("ALTER TABLE collection RENAME TO collection_before_decks")
+            conn.execute(create)
+            conn.execute(f"INSERT INTO collection ({names}) SELECT {names} FROM collection_before_decks")
+            conn.execute("DROP TABLE collection_before_decks")
+    conn.execute(f"CREATE UNIQUE INDEX IF NOT EXISTS collection_identity ON collection({COLLECTION_KEY})")
+    conn.commit()
 
 
 def get_conn():

@@ -10,7 +10,7 @@ import sqlite3
 from difflib import get_close_matches
 from functools import lru_cache
 
-from . import db
+from . import collection, db
 from .finder import CardQuery, find, matches_any
 from .text import normalize
 
@@ -90,7 +90,7 @@ this these those there i me my mine we you your do does did have has had having 
 would like want need give show find get see look looking search tell list let please some any all every each
 only just also but how many much there card cards one ones edition editions set sets expansion color colors
 colour colours colored type types kind mana cost costs costing price prices value worth named called name
-name text thing things stuff collection says say saying legal format rarity ability abilities effect effects as by if than more less same
+name text deck decks mazo mazos baraja barajas belong belongs pertenece pertenecen esten thing things stuff collection page website app database here total altogether pagina aqui says say saying legal format rarity ability abilities effect effects as by if than more less same
 el la los las lo un una unos unas de del al en con sin que cual cuales quien es son sea sean ser esta estan
 hay me mi mis tu tus su sus yo se tengo tienes tiene tienen tengan tenga tener quiero necesito dame da
 muestra muestrame ensename busca buscame encuentra ver por para favor todo toda todos todas algun alguna
@@ -98,6 +98,8 @@ algunos algunas cuanto cuantos cuantas carta cartas edicion ediciones coleccion 
 cuesta cuestan cuesten cueste coste costes precio vale valen valgan tipo tipos llamada llamadas llama
 llaman nombre texto dice habilidad habilidades legales rareza no non not
 """.split())
+# With the usual slips: haw many, hw many, how may.
+HOW_MANY = r"h\w{1,2} ma?n{0,2}y|number of|cu?ant[oa]s"
 MARKERS = "from|of|in|de|del|en"
 EDITION = "editions?|sets?|expansions?|edicion(?:es)?|expansion(?:es)?"
 
@@ -211,6 +213,8 @@ class Reader:
         text = re.sub(r"[,;]\s", " and ", text)
         self.text = normalize(text)
 
+        self._take(HOW_MANY)
+        self._deck()
         self._scope()
         self._location()
         self._amounts()
@@ -255,6 +259,29 @@ class Reader:
         if self._take(r"(?:that |do these |which )?exists?|ever printed|in all (?:of )?magic|"
                       r"(?:all|every) magic cards?|(?:que )?existen?|(?:de|en) todo magic"):
             self.query.scope = "all_cards"
+
+    def _deck(self):
+        word = "(?:decks?|mazos?|barajas?)"
+        near = r"(?:(?:in|from|of|inside|en|de|del) )?(?:(?:the|my|el|la|mi|a) )?"
+        for deck in sorted(collection.decks(self.conn), key=lambda d: -len(d["name"])):
+            name = re.escape(normalize(deck["name"]))
+            # A deck can be called 'Elves', so it needs the word deck, or 'in' before it.
+            if name and self._take(rf"{near}{word} (?:(?:called|named|llamad[oa]|de|del) )?{name}|"
+                                   rf"{near}{name} {word}|(?:in|inside|en)(?: my| mi)? {name}"):
+                self.query.deck = deck["id"]
+                self.labels.append(f"deck: {deck['name']}")
+                return
+        any_deck = rf"(?:in|en) (?:(?:a|any|some|my|the|un|una|algun|alguna|ningun|ninguna|mi|mis) )?{word}"
+        if self._take(rf"(?:that |which |que )?(?:are |is |do |does )?(?:not|arent|isnt|no|dont|doesnt)"
+                      rf"(?: (?:are|is|esta|estan|esten|belong|pertenecen?))?(?: to| a)? (?:{any_deck}|any {word}|a {word})|"
+                      rf"(?:without|sin)(?: a| any| un)? {word}|loose|sueltas?"):
+            self.query.deck = 0
+            self.labels.append("not in a deck")
+        # 'Is Sol Ring in a deck?' asks about it; 'red cards in a deck' filters.
+        elif not re.match(r"(?:is|are|does|do|which|what|where|esta|estan|en que|que|cual|donde)\b", self.text) \
+                and self._take(any_deck):
+            self.query.deck = -1
+            self.labels.append("in a deck")
 
     def _location(self):
         rows = self.conn.execute("SELECT DISTINCT location FROM collection WHERE location > ''")
@@ -536,6 +563,14 @@ def _count(number: int, word: str) -> str:
     return f"{number:,} {word}{'' if number == 1 else 's'}"
 
 
+def _list_decks(conn: sqlite3.Connection) -> str:
+    decks = collection.decks(conn)
+    if not decks:
+        return "You have no decks yet. You can create one when you add or edit a card."
+    lines = [f"{d['name']}: {_count(d['cards'], 'card')}, {d['eur']:,.2f} euros" for d in decks]
+    return "\n".join([f"You have {_count(len(decks), 'deck')}.", *lines])
+
+
 def answer(conn: sqlite3.Connection, question: str) -> dict:
     reader = Reader(conn, question)
     if reader.ignored:  # Perhaps a typing mistake: 'vigilence', 'creaturs'.
@@ -546,6 +581,8 @@ def answer(conn: sqlite3.Connection, question: str) -> dict:
             reader = Reader(conn, corrected)
             reader.notes += [f"I read {wrong} as {right}." for wrong, right in fixes.items()]
     query, notes = reader.query, reader.notes
+    if not reader.labels and not reader.ignored and re.search(r"\b(?:decks|mazos|barajas)\b", normalize(question)):
+        return {"text": _list_decks(conn), "groups": []}
     if reader.ignored:
         notes.append("I did not understand: " + ", ".join(reader.ignored) + ".")
         if not reader.labels:
@@ -567,16 +604,21 @@ def answer(conn: sqlite3.Connection, question: str) -> dict:
         about = f" I searched for: {wanted}." if reader.labels else ""
         if re.search(r"\b(?:how much|total value|what is my collection worth|cuanto (?:vale|valen|cuesta|cuestan))\b", asked):
             text = f"{found} worth {result['eur']:,.2f} euros in total.{about}"
-        elif re.search(r"\b(?:how ma?n?y|number of|cuant[oa]s)\b", asked):
+        elif re.search(rf"\b(?:{HOW_MANY})\b", asked):
             different = f", {result['different']:,} different" if result["copies"] > result["different"] else ""
             text = f"You have {found}{different}.{about}" if query.scope == "collection" else f"There are {found}.{about}"
     else:
         text, groups = f"No cards found. I searched for: {wanted}.", []
         # Location, finish and language only mean something for cards that are owned.
-        if query.scope == "collection" and not (query.location or query.finish or query.language):
+        if query.scope == "collection" and not (
+                query.location or query.finish or query.language or query.deck is not None):
             text = f"You have none of these. I searched for: {wanted}."
             others = find(conn, query.model_copy(update={"scope": "all_cards"}))
             if reader.labels and others["total"]:
                 text += " These are the ones that exist."
                 groups = [{"title": "All Magic cards", **others}]
+    if query.scope == "collection" and any(p["name"] for p in result["places"]):
+        text += "\n" + ", ".join(
+            f"{p['cards']:,} in {p['name']}" if p["name"] else f"{p['cards']:,} not in a deck"
+            for p in result["places"]) + "."
     return {"text": " ".join([text, *notes]), "groups": groups}

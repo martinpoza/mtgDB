@@ -1,0 +1,100 @@
+import sqlite3
+
+import pytest
+
+from app import catalog, db
+from test_api import CARDS, add, client  # noqa: F401
+
+
+def places(client, **params):  # noqa: F811
+    page = client.get("/api/collection", params=params).json()
+    return {p["name"]: p["cards"] for p in page["places"]}
+
+
+def test_adding_to_a_deck_creates_it_once(client):  # noqa: F811
+    assert add(client, card_id="bolt-new", deck=" Burn ")["deck"] == "Burn"
+    assert add(client, card_id="bolt-new", deck="burn", quantity=2)["quantity"] == 3
+    loose = add(client, card_id="bolt-new")
+    assert loose["deck"] is None and loose["quantity"] == 1
+    assert add(client, card_id="bolt-new")["quantity"] == 2  # Loose copies still merge.
+    stats = client.get("/api/collection/stats").json()
+    assert stats["cards"] == 5 and stats["eur"] == 7.5  # Everything counts in the total.
+    [deck] = stats["decks"]
+    assert (deck["name"], deck["cards"], deck["eur"]) == ("Burn", 3, 4.5)
+    assert places(client, q="lightning") == {"Burn": 3, None: 2}
+    assert places(client, deck=deck["id"]) == {"Burn": 3}
+    assert places(client, deck=0) == {None: 2}
+    assert places(client, q="burn") == {"Burn": 3}
+
+
+def test_moving_some_copies(client):  # noqa: F811
+    entry = add(client, card_id="bolt-new", quantity=4, notes="signed")
+    url = f"/api/collection/{entry['id']}"
+    moved = client.patch(url, json={"deck": "Burn", "deck_copies": 1, "condition": "EX"}).json()
+    assert moved["deck"] == "Burn" and moved["quantity"] == 1 and moved["notes"] == "signed"
+    items = client.get("/api/collection").json()["items"]
+    assert sorted((i["quantity"], i["condition"]) for i in items) == [(1, "EX"), (3, "EX")]
+    assert client.patch(url, json={"deck": "Burn"}).json()["quantity"] == 4
+    assert client.patch(f"/api/collection/{moved['id']}", json={"deck": ""}).json()["deck"] is None
+    assert places(client) == {None: 4}
+
+
+def test_renaming_and_deleting_keep_the_cards(client):  # noqa: F811
+    add(client, card_id="bolt-new", deck="Burn")
+    add(client, card_id="aether", deck="Vials")
+    add(client, card_id="aether", quantity=2)
+    burn, vials = client.get("/api/collection/stats").json()["decks"]
+    assert client.patch(f"/api/decks/{burn['id']}", json={"name": "vials"}).status_code == 409
+    assert client.patch(f"/api/decks/{burn['id']}", json={"name": " "}).status_code == 422
+    assert client.patch(f"/api/decks/{burn['id']}", json={"name": "Red"}).status_code == 200
+    assert client.delete(f"/api/decks/{vials['id']}").status_code == 204
+    assert client.delete(f"/api/decks/{vials['id']}").status_code == 404
+    assert places(client) == {"Red": 1, None: 3}
+    assert client.get("/api/collection").json()["entries"] == 2
+    assert ",Red," in client.get("/api/collection/export.csv").text
+
+
+@pytest.mark.parametrize("question, expected", [
+    ("is lightning bolt in a deck", "1 in Burn, 2 not in a deck."),
+    ("which deck is lightning bolt in", "1 in Burn, 2 not in a deck."),
+    ("en que mazo esta lightning bolt", "1 in Burn, 2 not in a deck."),
+    ("does lightning bolt belong to a deck", "1 in Burn, 2 not in a deck."),
+    ("cards in my burn deck", "1 in Burn."),
+    ("cartas del mazo burn", "1 in Burn."),
+    ("instants that are not in a deck", "I searched for: not in a deck, Instant."),
+    ("cartas sin mazo", "3 cards found. I searched for: not in a deck."),
+    ("cards in a deck", "1 in Burn."),
+    ("how many decks do i have", "You have 1 deck.\nBurn: 1 card, 1.50 euros"),
+])
+def test_asking_about_decks(client, monkeypatch, question, expected):  # noqa: F811
+    from app import ask
+    monkeypatch.setattr(ask, "MIN_CARDS", 1)
+    ask._vocabulary.cache_clear()
+    add(client, card_id="bolt-new", deck="Burn")
+    add(client, card_id="bolt-new", quantity=2)
+    add(client, card_id="aether")
+    assert expected in client.post("/api/ask", json={"question": question}).json()["text"]
+
+
+def test_collections_from_before_decks_are_kept(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "DATA_DIR", tmp_path)
+    old = db.SCHEMA.replace(
+        "    deck_id   INTEGER REFERENCES decks(id)  -- NULL: not in a deck\n",
+        "    UNIQUE (card_id, finish, condition, lang, location, confirmed)\n")
+    assert old != db.SCHEMA
+    conn = sqlite3.connect(tmp_path / "mtgdb.db")
+    conn.executescript(old)
+    conn.row_factory = sqlite3.Row
+    monkeypatch.setattr(catalog, "record_value", lambda conn: None)  # Needs the new table.
+    catalog.import_cards(conn, CARDS)
+    conn.execute("INSERT INTO collection (id, card_id, quantity, finish, condition, lang, confirmed, notes, added_at) "
+                 "VALUES (7, 'aether', 3, 'foil', 'EX', 'en', 1, 'mine', '2026-01-02')")
+    conn.commit()
+    before = dict(conn.execute("SELECT * FROM collection").fetchone())
+    conn.close()
+    db.init()
+    db.init()  # Starting again changes nothing.
+    conn = db.connect()
+    assert dict(conn.execute("SELECT * FROM collection").fetchone()) == before | {"deck_id": None}
+    assert not conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'collection_before_decks'").fetchone()
+    conn.close()

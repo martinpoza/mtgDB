@@ -7,6 +7,7 @@ Catalog for a Magic: The Gathering collection. It runs on your own PC and uses c
 - Finds cards by English or Spanish name, with or without accents.
 - Records quantity, edition, finish, condition, language, location and notes.
 - Lets you add a card by name only and settle its exact edition later.
+- Keeps your decks: each copy can belong to one, and searching a card tells you which.
 - Shows prices in EUR (Cardmarket) and USD (TCGplayer), refreshed daily, and the total value.
 - Finds cards from a description in English or Spanish: "blue uncommon sorceries that cost less than 3". This is free and runs on your PC.
 - Exports the whole collection to CSV.
@@ -28,6 +29,7 @@ Press **Ask for cards** and describe what you want. You can combine:
 - type, color, rarity, mana cost, power and toughness: "green creatures with power 4 or more"
 - abilities and effects: "creatures with vigilance", "sorceries that draw cards", "creatures without flying"
 - edition, year and format: "cards from the Warhammer edition", "elves from 2019", "removal legal in modern"
+- decks: "is Sol Ring in a deck", "cards in my Elves deck", "goblins that are not in a deck"
 - price, finish and location: "foils worth more than 20 euros", "goblins in the red box"
 
 It looks in your collection first. Add "that exist" to search every Magic card, or "I don't have" for the ones you are missing. The answer always says what it searched for and which words it did not understand.
