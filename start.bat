@@ -20,7 +20,7 @@ echo.
 echo mtgDB is at http://localhost:8000  (press Ctrl+C here to stop it)
 if not defined MTGDB_NO_BROWSER start "" http://localhost:8000
 cd backend
-.venv\Scripts\python -m uvicorn app.main:app --port 8000
+.venv\Scripts\python -m uvicorn app.main:app --port 8000 --no-access-log
 exit /b
 
 :error

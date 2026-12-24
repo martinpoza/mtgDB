@@ -1,3 +1,5 @@
+import time
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -136,3 +138,18 @@ def test_price_update_keeps_spanish_names_and_collection(client):
     item = client.get("/api/collection").json()["items"][0]
     assert item["id"] == entry["id"] and item["eur"] == 2
     assert client.get("/api/collection/history").json()[-1]["eur"] == 2
+
+
+def test_closing_the_app_stops_an_update(tmp_path, monkeypatch):
+    def endless_download(kind, target):
+        with target.open("wb"):
+            while True:
+                catalog._check_stop()
+                time.sleep(0.01)
+
+    monkeypatch.setattr(db, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(catalog, "_download", endless_download)
+    with TestClient(app) as client:  # An empty database starts an update.
+        assert client.get("/api/status").json()["running"]
+    assert not catalog._worker.is_alive()
+    assert catalog.state["running"] is False and catalog.state["error"] is None

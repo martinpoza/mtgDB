@@ -22,6 +22,7 @@ async def lifespan(_: FastAPI):
     db.init()
     catalog.update_if_stale()
     yield
+    catalog.stop_update()
 
 
 app = FastAPI(title="mtgDB", lifespan=lifespan)

@@ -29,7 +29,19 @@ PRICES = ("eur", "eur_foil", "eur_etched", "usd", "usd_foil", "usd_etched")
 
 log = logging.getLogger("uvicorn.error")
 _lock = threading.Lock()
+_stop = threading.Event()
+_worker: threading.Thread | None = None
 state = {"running": False, "step": "", "progress": 0.0, "error": None}
+
+
+
+class Stopped(Exception):
+    """The app is closing, so the update must end early."""
+
+
+def _check_stop() -> None:
+    if _stop.is_set():
+        raise Stopped
 
 
 def _image(card: dict) -> str | None:
@@ -142,6 +154,7 @@ def _download(kind: str, target: Path) -> None:
             done = 0
             # iter_raw: the file itself is gzipped and is unpacked while reading.
             for chunk in stream.iter_raw(1 << 20):
+                _check_stop()
                 out.write(chunk)
                 done += len(chunk)
                 state["progress"] = min(done / entry["compressed_size"], 1.0)
@@ -150,6 +163,7 @@ def _download(kind: str, target: Path) -> None:
 def _read(path: Path) -> Iterable[dict]:
     with gzip.open(path, "rt", encoding="utf-8") as lines:
         for line in lines:
+            _check_stop()
             if line.strip():
                 yield json.loads(line)
 
@@ -159,6 +173,7 @@ def _run(kind: str) -> None:
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "cards.jsonl.gz"
             state["step"] = "Downloading card data"
+            log.info("Downloading card data. Keep this window open until it finishes.")
             _download(kind, path)
             state["step"] = "Reading cards"
             conn = db.connect()
@@ -172,6 +187,8 @@ def _run(kind: str) -> None:
             finally:
                 conn.close()
         log.info("Card data updated: %d printings", count)
+    except Stopped:
+        log.info("Card data update stopped. It will start again next time.")
     except Exception as error:
         log.exception("Card data update failed")
         state["error"] = f"{type(error).__name__}: {error}"
@@ -181,12 +198,22 @@ def _run(kind: str) -> None:
 
 def start_update(kind: str) -> bool:
     """Start an update in the background. False if one is already running."""
+    global _worker
     with _lock:
         if state["running"]:
             return False
         state.update(running=True, step="Starting", progress=0.0, error=None)
-    threading.Thread(target=_run, args=(kind,), daemon=True).start()
+        _stop.clear()
+        _worker = threading.Thread(target=_run, args=(kind,), daemon=True)
+        _worker.start()
     return True
+
+
+def stop_update() -> None:
+    """End a running update and wait until its temporary files are gone."""
+    _stop.set()
+    if _worker:
+        _worker.join(timeout=30)
 
 
 def update_if_stale() -> None:
