@@ -175,7 +175,7 @@ def add_entry(conn: Conn, new: NewEntry):
     if new.card_id:
         card = find_card(conn, new.card_id)
     elif new.oracle_id:
-        card = collection.default_printing(conn, new.oracle_id, new.lang)
+        card = collection.default_printing(conn, new.oracle_id, new.lang, new.finish)
         if not card:
             raise HTTPException(404, "Card not found")
     else:
@@ -206,6 +206,13 @@ def edit_entry(conn: Conn, entry_id: int, body: EntryChanges):
         if card["oracle_id"] != current["oracle_id"]:
             raise HTTPException(422, "That printing belongs to a different card")
         wanted = changes.get("finish")
+        confirmed = changes.get("confirmed", "card_id" in changes or bool(current["confirmed"]))
+        if wanted and not confirmed and wanted not in card["finishes"].split(","):
+            # The edition is only a guess, so guess one that exists in this finish.
+            lang = changes.get("lang", current["lang"])
+            card = collection.default_printing(conn, current["oracle_id"], lang, wanted)
+            changes["card_id"] = card["id"]
+            changes["confirmed"] = False
         if wanted is None and current["finish"] in card["finishes"].split(","):
             wanted = current["finish"]
         changes["finish"] = pick_finish(card, wanted)

@@ -55,7 +55,9 @@ export function AddDialog({ currency, locations, onAdded, onClose }: {
     try {
       const { card_id, finish, ...rest } = draft
       const added = await api<Entry>('/collection', 'POST',
-        card_id ? { ...rest, card_id, finish } : { ...rest, oracle_id: card.oracle_id })
+        // Regular is just the default here: leave it out so foil-only cards still work.
+        card_id ? { ...rest, card_id, finish }
+          : { ...rest, oracle_id: card.oracle_id, finish: finish === 'nonfoil' ? null : finish })
       setMessage(`Added ${draft.quantity} × ${added.name}. You now have ${added.quantity} of these.`)
       // Condition and location stay, since cards are usually added box by box.
       setDraft({ ...EMPTY, condition: draft.condition, location: draft.location })

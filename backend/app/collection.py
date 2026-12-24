@@ -85,17 +85,23 @@ def get(conn: sqlite3.Connection, entry_id: int) -> dict | None:
     return dict(row) if row else None
 
 
-def default_printing(conn: sqlite3.Connection, oracle_id: str, lang: str = "en") -> sqlite3.Row | None:
+def default_printing(conn: sqlite3.Connection, oracle_id: str, lang: str = "en",
+                     finish: str | None = None) -> sqlite3.Row | None:
     """Best guess when only the name is known: newest printing from an ordinary set.
 
     Special products (Secret Lair, promos, memorabilia) are used only if nothing else exists.
+    A requested finish comes first, since the copy must exist in it.
     """
+    finish = finish or "nonfoil"
+    price = {"nonfoil": "eur", "foil": "eur_foil", "etched": "eur_etched"}[finish]
     return conn.execute(
-        "SELECT * FROM cards WHERE oracle_id = :oracle_id ORDER BY released_at > date('now'), "
+        "SELECT * FROM cards WHERE oracle_id = :oracle_id "
+        "ORDER BY instr(',' || finishes || ',', ',' || :finish || ',') = 0, released_at > date('now'), "
         "set_type NOT IN ('expansion', 'core', 'commander', 'masters', 'draft_innovation', 'starter'), "
-        "(:lang = 'es' AND name_es IS NULL), promo, instr(finishes, 'nonfoil') = 0, eur IS NULL, "
+        "(:lang = 'es' AND name_es IS NULL), promo, "
+        f"{price} IS NULL, "
         "released_at DESC, CAST(collector_number AS INTEGER), id LIMIT 1",
-        {"oracle_id": oracle_id, "lang": lang},
+        {"oracle_id": oracle_id, "lang": lang, "finish": finish},
     ).fetchone()
 
 

@@ -41,7 +41,10 @@ export function CardForm({ oracleId, draft, onChange, currency, locations }: Pro
 
   const set = (changes: Partial<Draft>) => onChange({ ...draft, ...changes })
   const chosen = printings.find((p) => p.id === draft.card_id)
-  const finishes = (chosen ? chosen.finishes.split(',') : ['nonfoil', 'foil', 'etched']) as Finish[]
+  // Without an edition, offer every finish the card was ever printed in.
+  const finishes = (Object.keys(FINISHES) as Finish[]).filter((f) =>
+    (chosen ? [chosen] : printings).some((p) => p.finishes.split(',').includes(f)))
+  const finish = finishes.includes(draft.finish) ? draft.finish : finishes[0]
   const needle = filter.trim().toLowerCase()
   const visible = printings.filter((p) =>
     `${p.set_name} ${p.set_code} ${p.collector_number}`.toLowerCase().includes(needle))
@@ -67,9 +70,13 @@ export function CardForm({ oracleId, draft, onChange, currency, locations }: Pro
           </select>
         </label>
         <label>Finish
-          <select value={draft.finish} disabled={!draft.card_id}
+          <select value={finish} disabled={!finishes.length}
             onChange={(e) => set({ finish: e.target.value as Finish })}>
-            {finishes.map((f) => <option key={f} value={f}>{FINISHES[f]}</option>)}
+            {(Object.entries(FINISHES) as [Finish, string][]).map(([f, name]) => (
+              <option key={f} value={f} disabled={!finishes.includes(f)}>
+                {name}{chosen && !finishes.includes(f) && ' (not in this edition)'}
+              </option>
+            ))}
           </select>
         </label>
         <label>Condition
@@ -105,7 +112,8 @@ export function CardForm({ oracleId, draft, onChange, currency, locations }: Pro
               <input type="radio" name="edition" checked={draft.card_id === p.id} onChange={() => choose(p)} />
               {p.image && <img src={(draft.lang === 'es' && p.image_es) || p.image} alt="" loading="lazy" />}
               <span>{p.set_name}
-                <small>{p.set_code.toUpperCase()} #{p.collector_number}, {p.released_at.slice(0, 4)}</small>
+                <small>{p.set_code.toUpperCase()} #{p.collector_number}, {p.released_at.slice(0, 4)}
+                  {!p.finishes.split(',').includes(draft.finish) && `, ${FINISHES[p.finishes.split(',')[0] as Finish].toLowerCase()} only`}</small>
               </span>
               <span className="price">
                 {money(printingPrice(p, p.finishes.split(',').includes(draft.finish)

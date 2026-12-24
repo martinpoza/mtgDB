@@ -153,3 +153,27 @@ def test_closing_the_app_stops_an_update(tmp_path, monkeypatch):
         assert client.get("/api/status").json()["running"]
     assert not catalog._worker.is_alive()
     assert catalog.state["running"] is False and catalog.state["error"] is None
+
+
+def test_foil_without_knowing_the_edition(client):
+    conn = db.connect()
+    catalog.import_cards(conn, [
+        card("bolt-plain", "Lightning Bolt", "m99", "1", eur="1", released_at="2023-01-01",
+             finishes=["nonfoil"]),
+    ])
+    conn.close()
+    foil = add(client, oracle_id="oracle-Lightning Bolt", finish="foil")
+    assert foil["card_id"] == "bolt-new" and foil["finish"] == "foil"
+    assert foil["confirmed"] == 0 and foil["eur"] == 9
+
+    plain = add(client, oracle_id="oracle-Lightning Bolt", quantity=2)
+    assert plain["card_id"] == "bolt-plain"
+    url = f"/api/collection/{plain['id']}"
+    edited = client.patch(url, json={"finish": "foil", "confirmed": False}).json()
+    assert edited["card_id"] == "bolt-new" and edited["finish"] == "foil"
+    assert edited["confirmed"] == 0 and edited["quantity"] == 3  # Merged with the first.
+
+    exact = add(client, card_id="bolt-plain")
+    url = f"/api/collection/{exact['id']}"
+    assert client.patch(url, json={"finish": "foil"}).status_code == 422
+    assert client.patch(url, json={"finish": "etched", "confirmed": False}).status_code == 422
