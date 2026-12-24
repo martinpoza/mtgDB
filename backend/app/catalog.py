@@ -1,0 +1,201 @@
+"""Local copy of Scryfall's card data.
+
+Two kinds of update:
+  full   - every card in every language (~220 MB). Brings the Spanish names.
+  prices - one row per printing (~56 MB). Refreshes prices and adds new cards.
+"""
+
+import gzip
+import json
+import logging
+import sqlite3
+import tempfile
+import threading
+from collections.abc import Iterable
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import httpx
+
+from . import db
+from .collection import record_value
+from .text import normalize
+
+BULK_URL = "https://api.scryfall.com/bulk-data"
+HEADERS = {"User-Agent": "mtgdb-catalog/0.1", "Accept": "application/json"}
+BULK_TYPE = {"full": "all_cards", "prices": "default_cards"}
+MAX_AGE = {"full": timedelta(days=30), "prices": timedelta(hours=24)}
+PRICES = ("eur", "eur_foil", "eur_etched", "usd", "usd_foil", "usd_etched")
+
+log = logging.getLogger("uvicorn.error")
+_lock = threading.Lock()
+state = {"running": False, "step": "", "progress": 0.0, "error": None}
+
+
+def _image(card: dict) -> str | None:
+    uris = card.get("image_uris") or card.get("card_faces", [{}])[0].get("image_uris")
+    return (uris or {}).get("normal")
+
+
+def _printed_name(card: dict) -> str | None:
+    if card.get("printed_name"):
+        return card["printed_name"]
+    faces = card.get("card_faces", [])
+    if any(f.get("printed_name") for f in faces):
+        return " // ".join(f.get("printed_name") or f["name"] for f in faces)
+    return None
+
+
+def _row(card: dict) -> dict:
+    face = card.get("card_faces", [{}])[0]
+    colors = card.get("colors", face.get("colors", []))
+    prices = card.get("prices", {})
+    row = {
+        "id": card["id"],
+        # Reversible cards only carry the oracle id on their faces.
+        "oracle_id": card.get("oracle_id") or face.get("oracle_id"),
+        "name": card["name"],
+        "set_code": card["set"],
+        "set_name": card["set_name"],
+        "set_type": card["set_type"],
+        "collector_number": card["collector_number"],
+        "released_at": card["released_at"],
+        "rarity": card["rarity"],
+        "layout": card["layout"],
+        "promo": int(card.get("promo", False)),
+        "type_line": card.get("type_line") or face.get("type_line", ""),
+        "mana_cost": card.get("mana_cost") or face.get("mana_cost", ""),
+        "cmc": card.get("cmc", face.get("cmc", 0)),
+        "colors": "".join(c for c in "WUBRG" if c in colors),
+        "finishes": ",".join(card["finishes"]),
+        "image": _image(card),
+        "scryfall_uri": card["scryfall_uri"].split("?")[0],
+    }
+    for key in PRICES:
+        row[key] = float(prices[key]) if prices.get(key) else None
+    return row
+
+
+def import_cards(conn: sqlite3.Connection, cards: Iterable[dict]) -> int:
+    """Insert or update printings, then rebuild the name index. Atomic."""
+    rows: dict[tuple, dict] = {}
+    spanish: dict[tuple, tuple] = {}
+    for card in cards:
+        if card["lang"] not in ("en", "es") or "paper" not in card["games"]:
+            continue
+        if card["layout"] == "art_series":
+            continue
+        key = (card["set"], card["collector_number"])
+        if card["lang"] == "es":
+            spanish[key] = (_printed_name(card), _image(card))
+        # The English card represents the printing; Spanish only if it is alone.
+        if card["lang"] == "en" or key not in rows:
+            rows[key] = _row(card)
+    if not rows:
+        raise ValueError("The card file contained no usable cards")
+
+    columns = list(next(iter(rows.values())))
+    updates = ", ".join(f"{c} = excluded.{c}" for c in columns if c != "id")
+    with conn:
+        conn.executemany(
+            f"INSERT INTO cards ({', '.join(columns)}) "
+            f"VALUES ({', '.join(':' + c for c in columns)}) "
+            f"ON CONFLICT(id) DO UPDATE SET {updates}",
+            rows.values(),
+        )
+        conn.executemany(
+            "UPDATE cards SET name_es = ?, image_es = ? "
+            "WHERE set_code = ? AND collector_number = ?",
+            [(*value, *key) for key, value in spanish.items()],
+        )
+        _rebuild_names(conn)
+        record_value(conn)
+    return len(rows)
+
+
+def _rebuild_names(conn: sqlite3.Connection) -> None:
+    names: dict[tuple, tuple] = {}
+    query = "SELECT DISTINCT oracle_id, name, name_es FROM cards ORDER BY released_at DESC"
+    for oracle_id, name, name_es in conn.execute(query).fetchall():
+        for full, lang in ((name, "en"), (name_es, "es")):
+            if not full:
+                continue
+            for display in {full, *full.split(" // ")}:
+                key = (normalize(display), oracle_id)
+                # An English name always wins over an identical Spanish one.
+                if key not in names or (lang == "en" and names[key][1] == "es"):
+                    names[key] = (display, lang)
+    conn.execute("DELETE FROM names")
+    conn.executemany(
+        "INSERT INTO names (norm, oracle_id, display, lang) VALUES (?, ?, ?, ?)",
+        [(norm, oid, display, lang) for (norm, oid), (display, lang) in names.items() if norm],
+    )
+
+
+def _download(kind: str, target: Path) -> None:
+    with httpx.Client(headers=HEADERS, timeout=60, follow_redirects=True) as client:
+        response = client.get(BULK_URL)
+        response.raise_for_status()
+        entry = next(e for e in response.json()["data"] if e["type"] == BULK_TYPE[kind])
+        with client.stream("GET", entry["jsonl_download_uri"]) as stream, target.open("wb") as out:
+            stream.raise_for_status()
+            done = 0
+            # iter_raw: the file itself is gzipped and is unpacked while reading.
+            for chunk in stream.iter_raw(1 << 20):
+                out.write(chunk)
+                done += len(chunk)
+                state["progress"] = min(done / entry["compressed_size"], 1.0)
+
+
+def _read(path: Path) -> Iterable[dict]:
+    with gzip.open(path, "rt", encoding="utf-8") as lines:
+        for line in lines:
+            if line.strip():
+                yield json.loads(line)
+
+
+def _run(kind: str) -> None:
+    try:
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "cards.jsonl.gz"
+            state["step"] = "Downloading card data"
+            _download(kind, path)
+            state["step"] = "Reading cards"
+            conn = db.connect()
+            try:
+                count = import_cards(conn, _read(path))
+                now = datetime.now(timezone.utc).isoformat()
+                with conn:
+                    db.set_meta(conn, "prices_updated_at", now)
+                    if kind == "full":
+                        db.set_meta(conn, "full_updated_at", now)
+            finally:
+                conn.close()
+        log.info("Card data updated: %d printings", count)
+    except Exception as error:
+        log.exception("Card data update failed")
+        state["error"] = f"{type(error).__name__}: {error}"
+    finally:
+        state.update(running=False, step="", progress=0.0)
+
+
+def start_update(kind: str) -> bool:
+    """Start an update in the background. False if one is already running."""
+    with _lock:
+        if state["running"]:
+            return False
+        state.update(running=True, step="Starting", progress=0.0, error=None)
+    threading.Thread(target=_run, args=(kind,), daemon=True).start()
+    return True
+
+
+def update_if_stale() -> None:
+    conn = db.connect()
+    try:
+        for kind in ("full", "prices"):
+            last = db.get_meta(conn, f"{kind}_updated_at")
+            if not last or datetime.now(timezone.utc) - datetime.fromisoformat(last) > MAX_AGE[kind]:
+                start_update(kind)
+                return
+    finally:
+        conn.close()

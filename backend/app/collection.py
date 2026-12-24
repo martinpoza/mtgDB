@@ -1,0 +1,161 @@
+"""Queries over the cards the user owns."""
+
+import sqlite3
+
+from .text import normalize
+
+# Price of one copy, following the finish that is owned.
+def unit_price(currency: str) -> str:
+    return (
+        f"CASE e.finish WHEN 'foil' THEN c.{currency}_foil "
+        f"WHEN 'etched' THEN c.{currency}_etched ELSE c.{currency} END"
+    )
+
+
+ENTRY = f"""
+SELECT e.id, e.card_id, e.quantity, e.finish, e.condition, e.lang, e.location,
+       e.confirmed, e.notes, e.added_at,
+       c.oracle_id, c.name, c.name_es, c.set_code, c.set_name, c.collector_number,
+       c.rarity, c.type_line, c.mana_cost, c.colors, c.finishes, c.scryfall_uri,
+       CASE WHEN e.lang = 'es' THEN COALESCE(c.image_es, c.image) ELSE c.image END AS image,
+       {unit_price('eur')} AS eur, {unit_price('usd')} AS usd
+FROM collection e JOIN cards c ON c.id = e.card_id
+"""
+
+SORTS = {
+    "added": "e.id DESC",
+    "name": "c.name COLLATE NOCASE, e.id",
+    "price": "eur IS NULL, eur DESC, e.id",
+    "price_usd": "usd IS NULL, usd DESC, e.id",
+    "set": "c.released_at DESC, c.set_code, CAST(c.collector_number AS INTEGER), e.id",
+    "quantity": "e.quantity DESC, c.name COLLATE NOCASE, e.id",
+}
+
+IDENTITY = ("card_id", "finish", "condition", "lang", "location", "confirmed")
+
+
+def _like(text: str) -> str:
+    escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
+def search(conn, q="", color="", rarity="", set_code="", location=None,
+           unconfirmed=False, sort="added", limit=60, offset=0) -> dict:
+    where, args = ["1=1"], []
+    if q.strip():
+        where.append(
+            "(c.oracle_id IN (SELECT oracle_id FROM names WHERE norm LIKE ? ESCAPE '\\')"
+            " OR c.type_line LIKE ? ESCAPE '\\' OR e.notes LIKE ? ESCAPE '\\')"
+        )
+        # Punctuation alone normalizes to '', which must not match every name.
+        args += [_like(normalize(q) or q), _like(q.strip()), _like(q.strip())]
+    if color == "C":
+        where.append("c.colors = ''")
+    elif color == "M":
+        where.append("length(c.colors) > 1")
+    elif color:
+        where.append("instr(c.colors, ?) > 0")
+        args.append(color)
+    if rarity:
+        where.append("c.rarity = ?")
+        args.append(rarity)
+    if set_code:
+        where.append("c.set_code = ?")
+        args.append(set_code)
+    if location is not None:
+        where.append("e.location = ?")
+        args.append(location)
+    if unconfirmed:
+        where.append("e.confirmed = 0")
+    condition = " WHERE " + " AND ".join(where)
+    totals = conn.execute(
+        f"SELECT COUNT(*) AS entries, COALESCE(SUM(e.quantity), 0) AS cards, "
+        f"COALESCE(SUM(e.quantity * {unit_price('eur')}), 0) AS eur, "
+        f"COALESCE(SUM(e.quantity * {unit_price('usd')}), 0) AS usd "
+        f"FROM collection e JOIN cards c ON c.id = e.card_id {condition}", args
+    ).fetchone()
+    items = conn.execute(
+        f"{ENTRY} {condition} ORDER BY {SORTS[sort]} LIMIT ? OFFSET ?", [*args, limit, offset]
+    ).fetchall()
+    return {**dict(totals), "items": [dict(i) for i in items]}
+
+
+def get(conn: sqlite3.Connection, entry_id: int) -> dict | None:
+    row = conn.execute(f"{ENTRY} WHERE e.id = ?", (entry_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def default_printing(conn: sqlite3.Connection, oracle_id: str, lang: str = "en") -> sqlite3.Row | None:
+    """Best guess when only the name is known: newest printing from an ordinary set.
+
+    Special products (Secret Lair, promos, memorabilia) are used only if nothing else exists.
+    """
+    return conn.execute(
+        "SELECT * FROM cards WHERE oracle_id = :oracle_id ORDER BY released_at > date('now'), "
+        "set_type NOT IN ('expansion', 'core', 'commander', 'masters', 'draft_innovation', 'starter'), "
+        "(:lang = 'es' AND name_es IS NULL), promo, instr(finishes, 'nonfoil') = 0, eur IS NULL, "
+        "released_at DESC, CAST(collector_number AS INTEGER), id LIMIT 1",
+        {"oracle_id": oracle_id, "lang": lang},
+    ).fetchone()
+
+
+def add(conn: sqlite3.Connection, entry: dict) -> dict:
+    """Add copies. Identical copies are merged into one entry."""
+    columns = (*IDENTITY, "quantity", "notes")
+    row = conn.execute(
+        f"INSERT INTO collection ({', '.join(columns)}) "
+        f"VALUES ({', '.join(':' + c for c in columns)}) "
+        f"ON CONFLICT ({', '.join(IDENTITY)}) DO UPDATE SET "
+        "quantity = quantity + excluded.quantity, "
+        "notes = CASE WHEN notes = '' OR notes = excluded.notes THEN excluded.notes "
+        "WHEN excluded.notes = '' THEN notes ELSE notes || char(10) || excluded.notes END "
+        "RETURNING id", entry
+    ).fetchone()
+    return get(conn, row["id"])
+
+
+def update(conn: sqlite3.Connection, current: dict, changes: dict) -> dict:
+    entry = {k: current[k] for k in (*IDENTITY, "quantity", "notes")} | changes
+    twin = conn.execute(
+        "SELECT id FROM collection WHERE id != :id AND "
+        + " AND ".join(f"{c} = :{c}" for c in IDENTITY), entry | {"id": current["id"]}
+    ).fetchone()
+    if twin:  # The edit made it identical to another entry: merge the two.
+        conn.execute("DELETE FROM collection WHERE id = ?", (current["id"],))
+        return add(conn, entry)
+    conn.execute(
+        "UPDATE collection SET " + ", ".join(f"{c} = :{c}" for c in entry) + " WHERE id = :id",
+        entry | {"id": current["id"]},
+    )
+    return get(conn, current["id"])
+
+
+def stats(conn: sqlite3.Connection) -> dict:
+    totals = conn.execute(
+        "SELECT COALESCE(SUM(e.quantity), 0) AS cards, COUNT(DISTINCT c.oracle_id) AS unique_cards, "
+        f"COALESCE(SUM(e.quantity * {unit_price('eur')}), 0) AS eur, "
+        f"COALESCE(SUM(e.quantity * {unit_price('usd')}), 0) AS usd, "
+        "COALESCE(SUM(e.quantity * (e.confirmed = 0)), 0) AS unconfirmed "
+        "FROM collection e JOIN cards c ON c.id = e.card_id"
+    ).fetchone()
+    sets = conn.execute(
+        "SELECT c.set_code AS code, MAX(c.set_name) AS name, SUM(e.quantity) AS cards "
+        "FROM collection e JOIN cards c ON c.id = e.card_id GROUP BY c.set_code ORDER BY name"
+    ).fetchall()
+    locations = conn.execute(
+        "SELECT DISTINCT location FROM collection WHERE location != '' ORDER BY location"
+    ).fetchall()
+    return {
+        **dict(totals),
+        "sets": [dict(s) for s in sets],
+        "locations": [r["location"] for r in locations],
+    }
+
+
+def record_value(conn: sqlite3.Connection) -> None:
+    """Keep one snapshot of the collection value per day."""
+    s = stats(conn)
+    if s["cards"]:
+        conn.execute(
+            "INSERT OR REPLACE INTO value_history VALUES (date('now'), ?, ?)", (s["eur"], s["usd"])
+        )

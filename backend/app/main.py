@@ -1,0 +1,227 @@
+import csv
+import io
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Annotated, Literal
+
+from fastapi import Depends, FastAPI, HTTPException, Query, Response
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from . import catalog, collection, db
+from .text import normalize
+
+Conn = Annotated[db.sqlite3.Connection, Depends(db.get_conn)]
+Finish = Literal["nonfoil", "foil", "etched"]
+Condition = Literal["NM", "EX", "GD", "LP", "PL", "PO"]  # Cardmarket grades below Mint
+Lang = Literal["en", "es"]
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    db.init()
+    catalog.update_if_stale()
+    yield
+
+
+app = FastAPI(title="mtgDB", lifespan=lifespan)
+
+
+class NewEntry(BaseModel):
+    """Give card_id for an exact printing, or oracle_id if only the name is known."""
+
+    card_id: str | None = None
+    oracle_id: str | None = None
+    quantity: int = Field(1, ge=1, le=9999)
+    finish: Finish | None = None
+    condition: Condition = "NM"
+    lang: Lang = "en"
+    location: str = Field("", max_length=100)
+    notes: str = Field("", max_length=2000)
+
+
+class EntryChanges(BaseModel):
+    card_id: str | None = None
+    quantity: int | None = Field(None, ge=1, le=9999)
+    finish: Finish | None = None
+    condition: Condition | None = None
+    lang: Lang | None = None
+    location: str | None = Field(None, max_length=100)
+    notes: str | None = Field(None, max_length=2000)
+    confirmed: bool | None = None
+
+
+def pick_finish(card, wanted: str | None) -> str:
+    available = card["finishes"].split(",")
+    if wanted is None:
+        return "nonfoil" if "nonfoil" in available else available[0]
+    if wanted not in available:
+        raise HTTPException(422, f"This printing does not exist in {wanted}")
+    return wanted
+
+
+def find_card(conn, card_id: str):
+    card = conn.execute("SELECT * FROM cards WHERE id = ?", (card_id,)).fetchone()
+    if not card:
+        raise HTTPException(404, "Card not found")
+    return card
+
+
+@app.get("/api/status")
+def status(conn: Conn):
+    return {
+        **catalog.state,
+        "printings": conn.execute("SELECT COUNT(*) FROM cards").fetchone()[0],
+        "prices_updated_at": db.get_meta(conn, "prices_updated_at"),
+    }
+
+
+@app.post("/api/catalog/update", status_code=202)
+def update_catalog(kind: Literal["full", "prices"] = "prices"):
+    if not catalog.start_update(kind):
+        raise HTTPException(409, "An update is already running")
+    return catalog.state
+
+
+@app.get("/api/cards/names")
+def card_names(conn: Conn, q: str, limit: int = Query(12, ge=1, le=50)):
+    """Autocomplete over English and Spanish names."""
+    norm = normalize(q)
+    if not norm:
+        return []
+    # normalize() keeps '_', which LIKE would treat as a wildcard.
+    like = norm.replace("_", "\\_")
+    rows = conn.execute(
+        """
+        SELECT oracle_id, display, lang, MIN(
+            CASE WHEN norm = :q THEN 0 WHEN norm LIKE :like || '%' ESCAPE '\\' THEN 1
+                 WHEN norm LIKE '% ' || :like || '%' ESCAPE '\\' THEN 2 ELSE 3 END
+            * 1000 + length(norm)) AS rank
+        FROM names WHERE norm LIKE '%' || :like || '%' ESCAPE '\\'
+        GROUP BY oracle_id ORDER BY rank, display LIMIT :limit
+        """,
+        {"q": norm, "like": like, "limit": limit},
+    ).fetchall()
+    results = []
+    for row in rows:
+        card = collection.default_printing(conn, row["oracle_id"], row["lang"])
+        results.append({
+            "oracle_id": row["oracle_id"],
+            "name": card["name"],
+            "matched": row["display"],
+            "lang": row["lang"],
+            "type_line": card["type_line"],
+            "image": (card["image_es"] if row["lang"] == "es" else None) or card["image"],
+        })
+    return results
+
+
+@app.get("/api/cards/printings")
+def printings(conn: Conn, oracle_id: str):
+    rows = conn.execute(
+        "SELECT * FROM cards WHERE oracle_id = ? "
+        "ORDER BY released_at DESC, set_code, CAST(collector_number AS INTEGER)", (oracle_id,)
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+@app.get("/api/collection")
+def list_collection(
+    conn: Conn,
+    q: str = "",
+    color: Literal["", "W", "U", "B", "R", "G", "C", "M"] = "",
+    rarity: str = "",
+    set_code: str = "",
+    location: str | None = None,
+    unconfirmed: bool = False,
+    sort: Literal["added", "name", "price", "price_usd", "set", "quantity"] = "added",
+    limit: int = Query(60, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+):
+    return collection.search(
+        conn, q, color, rarity, set_code, location, unconfirmed, sort, limit, offset
+    )
+
+
+@app.get("/api/collection/stats")
+def collection_stats(conn: Conn):
+    return collection.stats(conn)
+
+
+@app.get("/api/collection/history")
+def value_history(conn: Conn):
+    return [dict(r) for r in conn.execute("SELECT * FROM value_history ORDER BY day")]
+
+
+@app.get("/api/collection/export.csv")
+def export_csv(conn: Conn):
+    """Full backup. scryfall_id identifies each printing without ambiguity."""
+    out = io.StringIO()
+    writer = csv.writer(out)
+    writer.writerow(["quantity", "name", "set", "collector_number", "finish", "condition",
+                     "lang", "location", "confirmed", "notes", "eur", "usd", "scryfall_id"])
+    for r in conn.execute(f"{collection.ENTRY} ORDER BY c.name, e.id"):
+        writer.writerow([r["quantity"], r["name"], r["set_code"], r["collector_number"],
+                         r["finish"], r["condition"], r["lang"], r["location"], r["confirmed"],
+                         r["notes"], r["eur"], r["usd"], r["card_id"]])
+    # The BOM makes Excel read accents correctly.
+    return Response("\ufeff" + out.getvalue(), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": 'attachment; filename="mtgdb-collection.csv"'})
+
+
+@app.post("/api/collection", status_code=201)
+def add_entry(conn: Conn, new: NewEntry):
+    if new.card_id:
+        card = find_card(conn, new.card_id)
+    elif new.oracle_id:
+        card = collection.default_printing(conn, new.oracle_id, new.lang)
+        if not card:
+            raise HTTPException(404, "Card not found")
+    else:
+        raise HTTPException(422, "card_id or oracle_id is required")
+    return collection.add(conn, {
+        "card_id": card["id"],
+        "finish": pick_finish(card, new.finish),
+        "condition": new.condition,
+        "lang": new.lang,
+        "location": new.location.strip(),
+        "confirmed": int(new.card_id is not None),
+        "quantity": new.quantity,
+        "notes": new.notes.strip(),
+    })
+
+
+@app.patch("/api/collection/{entry_id}")
+def edit_entry(conn: Conn, entry_id: int, body: EntryChanges):
+    current = collection.get(conn, entry_id)
+    if not current:
+        raise HTTPException(404, "Entry not found")
+    changes = body.model_dump(exclude_none=True)
+    for key in ("location", "notes"):
+        if key in changes:
+            changes[key] = changes[key].strip()
+    if "card_id" in changes or "finish" in changes:
+        card = find_card(conn, changes.get("card_id", current["card_id"]))
+        if card["oracle_id"] != current["oracle_id"]:
+            raise HTTPException(422, "That printing belongs to a different card")
+        wanted = changes.get("finish")
+        if wanted is None and current["finish"] in card["finishes"].split(","):
+            wanted = current["finish"]
+        changes["finish"] = pick_finish(card, wanted)
+    if "confirmed" in changes:
+        changes["confirmed"] = int(changes["confirmed"])
+    elif "card_id" in changes:
+        changes["confirmed"] = 1  # Choosing a printing settles the edition.
+    return collection.update(conn, current, changes)
+
+
+@app.delete("/api/collection/{entry_id}", status_code=204)
+def delete_entry(conn: Conn, entry_id: int):
+    if not conn.execute("DELETE FROM collection WHERE id = ?", (entry_id,)).rowcount:
+        raise HTTPException(404, "Entry not found")
+
+
+# The built interface, when it exists. During development Vite serves it instead.
+DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+if DIST.is_dir():
+    app.mount("/", StaticFiles(directory=DIST, html=True), name="frontend")
