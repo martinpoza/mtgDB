@@ -53,10 +53,10 @@ def test_importing_into_an_empty_deck(client):  # noqa: F811
     items = read(client, "4 Lightning Bolt\n1 Aether Vial")
     assert [i["singles"] for i in items] == [3, 0]
     body = {"items": items, "deck_id": deck["id"], "use_singles": True}
-    assert client.post("/api/import", json=body).json() == {"added": 2, "moved": 3}
+    assert client.post("/api/import", json=body).json() == {"added": 2, "moved": 3, "deck_id": deck["id"]}
     assert places(client) == {"Burn": 5}
     body["use_singles"] = False
-    assert client.post("/api/import", json=body).json() == {"added": 5, "moved": 0}
+    assert client.post("/api/import", json=body).json() == {"added": 5, "moved": 0, "deck_id": deck["id"]}
     assert places(client) == {"Burn": 10}
     del body["deck_id"]
     assert client.post("/api/import", json=body).json()["added"] == 5
@@ -75,7 +75,7 @@ def test_an_exact_edition_only_takes_matching_singles(client):  # noqa: F811
     add(client, card_id="bolt-new", quantity=2)
     items = read(client, "1 Lightning Bolt (LEA) 161")
     body = {"items": items, "deck_id": deck["id"], "use_singles": True}
-    assert client.post("/api/import", json=body).json() == {"added": 1, "moved": 0}
+    assert client.post("/api/import", json=body).json() == {"added": 1, "moved": 0, "deck_id": deck["id"]}
     assert places(client) == {"Old": 1, None: 2}
 
 

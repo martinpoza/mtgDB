@@ -9,6 +9,7 @@ Catalog for a Magic: The Gathering collection. It runs on your own PC and uses c
 - Lets you add a card by name only and settle its exact edition later.
 - Keeps your decks: create them empty, fill them card by card or from a list, and move cards with the arrow under each one.
 - Changes the edition of a whole deck at once: choose a set and check the result before saving.
+- Adds official preconstructed decks: search one by name and all its cards are added with their exact edition.
 - Imports lists of cards: pasted text ("4 Lightning Bolt (M10) 146"), text files, or CSV files from other apps.
 - Shows prices in EUR (Cardmarket) and USD (TCGplayer), refreshed daily, and the total value.
 - Finds cards from a description in English or Spanish: "blue uncommon sorceries that cost less than 3". This is free and runs on your PC.

@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
-import { api, CONDITIONS, FINISHES, plural, type Deck, type ListedCard } from './api'
+import { api, plural, type Deck, type ListedCard } from './api'
 import { Dialog } from './Dialog'
+import { Problems, ReviewList } from './ReviewList'
 
 const EXAMPLE = `4 Lightning Bolt
 2 Counterspell (MH2) 267
@@ -60,9 +61,6 @@ export function ImportDialog({ decks, initialDeck, onImported, onClose }: {
     }
   }
 
-  const change = (row: ListedCard, quantity: number) =>
-    setRows(rows!.map((r) => (r === row ? { ...r, quantity } : r)))
-
   return (
     <Dialog title="Import a list" onClose={onClose}>
       <form onSubmit={submit}>
@@ -84,12 +82,7 @@ export function ImportDialog({ decks, initialDeck, onImported, onClose }: {
           </>
         ) : (
           <>
-            {problems.length > 0 && (
-              <div className="problems" role="alert">
-                <p className="error">{plural(problems.length, 'line')} will be left out. Go back to correct {problems.length === 1 ? 'it' : 'them'}.</p>
-                <ul>{problems.map((r, i) => <li key={i}>{r.line}<small>{r.problem}</small></li>)}</ul>
-              </div>
-            )}
+            <Problems rows={problems} hint={`Go back to correct ${problems.length === 1 ? 'it' : 'them'}.`} />
             {haveSingles && (
               <label className="check">
                 <input type="checkbox" checked={useSingles} onChange={(e) => setUseSingles(e.target.checked)} />
@@ -97,25 +90,7 @@ export function ImportDialog({ decks, initialDeck, onImported, onClose }: {
                   <small>Moves them into the deck and adds only the copies that are missing</small></span>
               </label>
             )}
-            <ul className="review">
-              {rows.map((r, i) => !r.problem && (
-                <li key={i}>
-                  {r.image && <img src={r.image.replace('/normal/', '/small/')} alt="" loading="lazy" />}
-                  <span>{r.name}
-                    <small>{[
-                      r.card_id ? `${r.set_code.toUpperCase()} ${r.collector_number}` : 'Edition to check',
-                      r.finish !== 'nonfoil' && FINISHES[r.finish], r.condition !== 'NM' && CONDITIONS[r.condition],
-                      r.lang === 'es' && 'Spanish', haveSingles && r.singles > 0 && plural(r.singles, 'single'),
-                    ].filter(Boolean).join(', ')}</small>
-                    {r.note && <small className="note">{r.note}</small>}
-                  </span>
-                  <input type="number" min={1} max={9999} required aria-label={`Copies of ${r.name}`}
-                    value={r.quantity || ''} onChange={(e) => change(r, e.target.valueAsNumber || 0)} />
-                  <button type="button" className="quiet" aria-label={`Leave out ${r.name}`}
-                    onClick={() => setRows(rows.filter((x) => x !== r))}>Remove</button>
-                </li>
-              ))}
-            </ul>
+            <ReviewList rows={rows} showSingles={haveSingles} onChange={setRows} />
           </>
         )}
         {error && <p className="error" role="alert">{error}</p>}

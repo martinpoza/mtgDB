@@ -88,6 +88,15 @@ export interface Deck extends Summary {
   name: string
 }
 
+/** An official preconstructed deck. */
+export interface Precon {
+  file: string
+  name: string
+  type: string
+  set_name: string
+  released_at: string
+}
+
 /** A line of an imported list. With a problem, the rest is missing. */
 export interface ListedCard {
   line: string
@@ -104,6 +113,8 @@ export interface ListedCard {
   lang: Lang
   image: string | null
   singles: number // copies already owned that are in no deck
+  eur: number | null
+  usd: number | null
 }
 
 export interface Page {

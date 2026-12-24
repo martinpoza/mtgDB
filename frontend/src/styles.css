@@ -120,6 +120,7 @@ main { padding-inline: var(--gutter); transition: margin-right 0.25s ease-out; }
 .deck-actions, .deck-actions form { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; }
 .deck-actions { padding-bottom: 1.5rem; }
 .found { margin: -1.25rem 0 2rem; color: var(--soft); }
+dialog .found { margin: 0; }
 .found strong { display: block; font: 400 1.5rem/1.4 var(--display); color: var(--ink); }
 .found .quiet { padding-left: 0; }
 
@@ -291,6 +292,9 @@ dialog label > input, dialog label > select { font-size: 1rem; color: var(--ink)
   .grid { gap: 1.75rem 1rem; }
   .review li:has(.check) { flex-wrap: wrap; justify-content: flex-end; gap: 0.25rem 1rem; }
   .review label.check { flex-basis: 100%; }
+  .review li { gap: 0.6rem; }
+  .review li > .quiet { padding-inline: 0; }
+  .review input[type='number'] { width: 2.25rem; }
   .collections h2 { flex-basis: 100%; }
   .collections > header button:first-of-type { margin-left: -0.5rem; }
   .collections > ul > li { scroll-margin-top: 8.5rem; }

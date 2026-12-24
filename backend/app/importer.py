@@ -152,24 +152,36 @@ def _read_row(conn, names: _Names, row: dict) -> dict:
     finish = _finish(row.get("finish", ""))
     exact = card is not None
     card = card or collection.default_printing(conn, oracle_id, lang, finish)
-    available = card["finishes"].split(",")
-    if finish and finish not in available:
-        finish, note = None, note or "finish"
-    singles = conn.execute(
-        "SELECT COALESCE(SUM(e.quantity), 0) FROM collection e JOIN cards c ON c.id = e.card_id "
-        "WHERE e.deck_id IS NULL AND c.oracle_id = ?", (card["oracle_id"],)).fetchone()[0]
-    return result | {
-        "note": {
+    if finish and finish not in card["finishes"].split(","):
+        note = note or "finish"
+    return listed(
+        conn, card, line=row["line"], quantity=quantity, finish=finish, exact=exact, lang=lang,
+        note={
             "close": f"Read as {card['name']}. Check that it is right.",
             "edition": "That edition was not found, so it is marked to check.",
             "finish": "That finish does not exist in this edition.",
         }.get(note),
-        "quantity": quantity, "oracle_id": card["oracle_id"], "card_id": card["id"] if exact else None,
+        condition=CONDITIONS.get(normalize(row.get("condition", "")), "NM"),
+        location=row.get("location", "")[:100], notes=row.get("notes", "")[:2000])
+
+
+def listed(conn, card, *, line: str, quantity: int, finish: str | None, exact: bool, lang: str = "en",
+           note: str | None = None, condition: str = "NM", location: str = "", notes: str = "") -> dict:
+    """A line that was understood, with what the person needs to check it."""
+    available = card["finishes"].split(",")
+    if finish not in available:
+        finish = "nonfoil" if "nonfoil" in available else available[0]
+    singles = conn.execute(
+        "SELECT COALESCE(SUM(e.quantity), 0) FROM collection e JOIN cards c ON c.id = e.card_id "
+        "WHERE e.deck_id IS NULL AND c.oracle_id = ?", (card["oracle_id"],)).fetchone()[0]
+    suffix = "" if finish == "nonfoil" else f"_{finish}"
+    return {
+        "line": line, "problem": None, "note": note, "quantity": quantity,
+        "oracle_id": card["oracle_id"], "card_id": card["id"] if exact else None,
         "name": card["name"], "set_code": card["set_code"], "collector_number": card["collector_number"],
-        "finish": finish or ("nonfoil" if "nonfoil" in available else available[0]),
-        "condition": CONDITIONS.get(normalize(row.get("condition", "")), "NM"), "lang": lang,
-        "location": row.get("location", "")[:100], "notes": row.get("notes", "")[:2000],
+        "finish": finish, "condition": condition, "lang": lang, "location": location, "notes": notes,
         "image": card["image"], "singles": singles,
+        "eur": card[f"eur{suffix}"], "usd": card[f"usd{suffix}"],
     }
 
 

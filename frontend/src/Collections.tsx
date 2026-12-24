@@ -7,7 +7,7 @@ import { Arrow } from './MoveMenu'
 export type Opened = string | null
 
 /** One row for all cards, each deck and the singles. The open one shows its list, given as children. */
-export function Collections({ stats, currency, opened, searching, loaded, children, onOpen, onChanged, onAdd, onImport, onEditions }: {
+export function Collections({ stats, currency, opened, searching, loaded, children, onOpen, onChanged, onAdd, onImport, onEditions, onPrecon }: {
   stats: Stats
   currency: Currency
   opened: Opened
@@ -19,6 +19,7 @@ export function Collections({ stats, currency, opened, searching, loaded, childr
   onAdd: (deck: string) => void
   onImport: (deck: string) => void
   onEditions: () => void
+  onPrecon: () => void
 }) {
   const [creating, setCreating] = useState(false)
   const open = useRef<HTMLLIElement>(null)
@@ -42,6 +43,7 @@ export function Collections({ stats, currency, opened, searching, loaded, childr
     <section className="collections" aria-label="Your decks and singles">
       <header>
         <h2>Decks and singles</h2>
+        <button onClick={onPrecon}>Add a precon</button>
         <button onClick={() => onImport('')}>Import a list</button>
         <button className="primary" onClick={() => setCreating(true)}>Create deck</button>
       </header>

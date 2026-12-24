@@ -14,6 +14,7 @@ import { Hero } from './Hero'
 import { ImportDialog } from './ImportDialog'
 import { ManaFilter } from './ManaFilter'
 import { MoveMenu } from './MoveMenu'
+import { PreconDialog } from './PreconDialog'
 
 const NO_FILTERS = { q: '', color: '', rarity: '', set_code: '', location: '', unconfirmed: false }
 const PAGE_SIZE = 60
@@ -34,6 +35,7 @@ export function App() {
   const [adding, setAdding] = useState<{ card?: CatalogCard; deck?: string } | null>(null)
   const [importing, setImporting] = useState<string | null>(null) // name of the deck, '' for singles
   const [changingEditions, setChangingEditions] = useState(false)
+  const [addingPrecon, setAddingPrecon] = useState(false)
   const [message, setMessage] = useState('')
   const [asking, setAsking] = useState(false)
   const [editing, setEditing] = useState<Entry | null>(null)
@@ -200,7 +202,7 @@ export function App() {
         {stats && (
           <Collections stats={stats} currency={currency} opened={opened} searching={!!filters.q} loaded={!!page}
             onOpen={open} onChanged={reload} onAdd={(deck) => setAdding({ deck })} onImport={setImporting}
-            onEditions={() => setChangingEditions(true)}>
+            onEditions={() => setChangingEditions(true)} onPrecon={() => setAddingPrecon(true)}>
             <search className="filters">
               <ManaFilter counts={shown?.colors} value={filters.color} onChange={(color) => filter({ color })} />
               <div className="selects">
@@ -301,6 +303,8 @@ export function App() {
         list={opened === 'all' ? 'your collection' : opened === '0' ? 'your singles'
           : decks.find((d) => String(d.id) === opened)?.name ?? ''}
         onChanged={(text) => { setChangingEditions(false); changed(text) }} />}
+      {addingPrecon && <PreconDialog decks={decks} currency={currency} onClose={() => setAddingPrecon(false)}
+        onAdded={(text, deck) => { setAddingPrecon(false); changed(text); open(String(deck)) }} />}
       {importing !== null && <ImportDialog decks={decks} initialDeck={importing} onClose={() => setImporting(null)}
         onImported={(text) => { setImporting(null); changed(text) }} />}
       {message && <p className="toast" role="status">{message}</p>}

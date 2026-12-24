@@ -8,7 +8,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import ask, catalog, collection, db, importer
+from . import ask, catalog, collection, db, importer, precons
 from .text import normalize
 
 # "function" saves before answering, so the page can ask for the new totals at once.
@@ -330,6 +330,7 @@ class ListedCard(BaseModel):
 class Import(BaseModel):
     items: list[ListedCard] = Field(min_length=1, max_length=importer.MAX_ROWS)
     deck_id: int | None = None
+    new_deck: str = Field("", max_length=100)  # Create this deck and put the cards in it.
     use_singles: bool = False  # Move copies that are already owned before adding new ones.
 
 
@@ -344,6 +345,8 @@ def import_list(conn: Conn, body: Import):
     """All or nothing: an error leaves the collection as it was."""
     if body.deck_id and not conn.execute("SELECT 1 FROM decks WHERE id = ?", (body.deck_id,)).fetchone():
         raise HTTPException(404, "Deck not found")
+    if name := body.new_deck.strip():
+        body.deck_id = create_deck(conn, DeckName(name=name))["id"]
     added = moved = 0
     for item in body.items:
         taken = 0
@@ -355,7 +358,30 @@ def import_list(conn: Conn, body: Import):
             if body.deck_id:
                 collection.move(conn, entry, body.deck_id, new)
             added += new
-    return {"added": added, "moved": moved}
+    return {"added": added, "moved": moved, "deck_id": body.deck_id}
+
+
+NO_PRECONS = "The precon decks could not be downloaded. Check your internet connection and try again."
+
+
+@app.get("/api/precons")
+def search_precons(conn: Conn, q: str = ""):
+    try:
+        return precons.search(conn, q)
+    except precons.Unavailable as error:
+        raise HTTPException(503, NO_PRECONS) from error
+
+
+@app.get("/api/precons/{file}")
+def read_precon(conn: Conn, file: str):
+    """The cards of a precon. Saves nothing."""
+    try:
+        deck = precons.read(conn, file)
+    except precons.Unavailable as error:
+        raise HTTPException(503, NO_PRECONS) from error
+    if not deck:
+        raise HTTPException(404, "Precon not found")
+    return deck
 
 
 class Question(BaseModel):
