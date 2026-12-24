@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { api, type Currency, type Deck, type Entry } from './api'
 import { CardForm, type Draft } from './CardForm'
 import { Dialog } from './Dialog'
+import { PriceHistory } from './PriceHistory'
 
 export function EditDialog({ entry, currency, locations, decks, onSaved, onClose }: {
   entry: Entry
@@ -11,6 +12,7 @@ export function EditDialog({ entry, currency, locations, decks, onSaved, onClose
   onSaved: () => void
   onClose: () => void
 }) {
+  const paid = entry.paid_copies ? String(Math.round(entry.paid / entry.paid_copies * 100) / 100) : ''
   const [draft, setDraft] = useState<Draft>({
     card_id: entry.confirmed ? entry.card_id : null,
     quantity: entry.quantity,
@@ -20,6 +22,7 @@ export function EditDialog({ entry, currency, locations, decks, onSaved, onClose
     location: entry.location,
     deck: entry.deck ?? '',
     notes: entry.notes,
+    paid,
   })
   const [error, setError] = useState('')
   const [removing, setRemoving] = useState(false)
@@ -39,8 +42,12 @@ export function EditDialog({ entry, currency, locations, decks, onSaved, onClose
 
   function save(event: FormEvent) {
     event.preventDefault()
-    const { card_id, ...rest } = draft
-    send('PATCH', card_id ? { ...rest, card_id, confirmed: true } : { ...rest, confirmed: false })
+    const { card_id, paid: each, ...rest } = draft
+    send('PATCH', {
+      ...rest, ...(card_id ? { card_id, confirmed: true } : { confirmed: false }),
+      // Sent only when changed, since it is for all the copies.
+      ...(each !== paid && { paid_each: each === '' ? '' : Number(each) }),
+    })
   }
 
   return (
@@ -52,6 +59,7 @@ export function EditDialog({ entry, currency, locations, decks, onSaved, onClose
         </p>
         <CardForm oracleId={entry.oracle_id} draft={draft} onChange={setDraft}
           currency={currency} locations={locations} decks={decks} entry={entry} image={entry.image} />
+        {!!entry.confirmed && <PriceHistory entry={entry} currency={currency} />}
         {error && <p className="error" role="alert">{error}</p>}
         <footer>
           {removing ? (

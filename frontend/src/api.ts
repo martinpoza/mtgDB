@@ -15,6 +15,8 @@ export interface Entry {
   deck: string | null
   confirmed: number
   notes: string
+  paid: number // euros, for paid_copies together
+  paid_copies: number // copies whose price is known
   name: string
   name_es: string | null
   set_code: string
@@ -113,8 +115,128 @@ export interface ListedCard {
   lang: Lang
   image: string | null
   singles: number // copies already owned that are in no deck
+  commander?: boolean // only in precons
   eur: number | null
   usd: number | null
+}
+
+/** What a card cost on a day. */
+export interface DayPrice {
+  day: string
+  eur: number | null
+  eur_foil: number | null
+  eur_etched: number | null
+  usd: number | null
+  usd_foil: number | null
+  usd_etched: number | null
+}
+
+/** An owned card whose price changed. */
+export interface Mover {
+  id: number
+  card_id: string
+  name: string
+  set_code: string
+  collector_number: string
+  image: string | null
+  finish: Finish
+  quantity: number
+  since: string
+  price: number
+  before: number
+  change: number
+}
+
+export interface Movers extends Record<Currency, { change: number; rises: Mover[]; falls: Mover[] }> {
+  paid: { copies: number; paid: number; worth: number } // euros
+  tracked_since: string | null
+}
+
+export interface Backup {
+  name: string
+  kind: 'auto' | 'manual' | 'before-restore' | 'uploaded'
+  at: string
+  cards: number | null
+  decks: number | null
+}
+
+export interface Analysis {
+  cards: number
+  curve: number[] // spells of cost 0, 1, 2… The last one is 7 or more.
+  average: number | null
+  types: { name: string; cards: number }[]
+  colors: { color: string; needs: number; makes: number }[]
+  commander: string[]
+  candidates: { oracle_id: string; name: string }[]
+  formats: { format: string; legal: boolean; unsure: boolean; problems: { text: string; cards: string[] }[] }[]
+}
+
+/** A card of a deck to build, and where the owned copies are. */
+export interface PlannedCard {
+  oracle_id: string
+  name: string
+  image: string | null
+  needed: number
+  singles: number
+  in_decks: { name: string; copies: number }[]
+  eur: number | null
+  usd: number | null
+}
+
+export interface Wish {
+  id: number
+  oracle_id: string
+  card_id: string | null // null: any edition
+  finish: Finish
+  quantity: number
+  target: number | null // euros
+  name: string
+  type_line: string
+  image: string | null
+  set_name: string
+  set_code: string
+  collector_number: string
+  eur: number | null
+  usd: number | null
+  owned: number
+  reached: boolean
+}
+
+export type Spare = Entry & { spare: number }
+
+export interface SetProgress {
+  code: string
+  name: string
+  released_at: string
+  total: number
+  owned: number
+  eur: number // to buy the rest
+  usd: number
+  unpriced_eur: number
+  unpriced_usd: number
+}
+
+export interface MissingCard {
+  card_id: string
+  oracle_id: string
+  name: string
+  set_code: string
+  collector_number: string
+  finishes: string
+  image: string | null
+  eur: number | null
+  usd: number | null
+}
+
+export interface Session {
+  local: boolean // on the PC itself
+  signed_in: boolean
+  password_set: boolean
+}
+
+export interface Access {
+  password_set: boolean
+  devices: { id: number; device: string; created_at: string }[]
 }
 
 export interface Page {
@@ -191,6 +313,9 @@ export const LANGS: Record<Lang, string> = { en: 'English', es: 'Spanish' }
 
 export const OUTDATED = 'mtgDB was updated while it was open. Run start.bat again to finish the update.'
 
+/** Sent when the server no longer knows this device. */
+export const SIGNED_OUT = 'signed-out'
+
 export class ApiError extends Error {
   status: number
   constructor(status: number, message: string) {
@@ -212,13 +337,14 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
   try {
     response = await fetch(`/api${path}`, {
       method,
-      headers: body ? { 'Content-Type': 'application/json' } : undefined,
-      body: body ? JSON.stringify(body) : undefined,
+      headers: body && !(body instanceof Blob) ? { 'Content-Type': 'application/json' } : undefined,
+      body: body instanceof Blob ? body : body ? JSON.stringify(body) : undefined,
     })
   } catch {
     throw new Error('The mtgDB server is not responding. Check that it is still running.')
   }
   if (!response.ok) {
+    if (response.status === 401 && path !== '/session') dispatchEvent(new Event(SIGNED_OUT))
     // The page is newer than the server that is still running behind it.
     const detail = (await response.json().catch(() => null))?.detail
     if (response.status === 405 || detail === 'Not Found') throw new ApiError(response.status, OUTDATED)
@@ -234,6 +360,12 @@ export function money(value: number | null, currency: Currency): string {
   if (value === null) return 'No price'
   return new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(value)
 }
+
+/** Days come as 2026-12-24, and moments as the server's UTC time. */
+export const date = (day: string) =>
+  new Date(`${day}T00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
+
+export const small = (image: string) => image.replace('/normal/', '/small/')
 
 export function printingPrice(p: Printing, finish: Finish, currency: Currency): number | null {
   return finish === 'nonfoil' ? p[currency] : p[`${currency}_${finish}`]

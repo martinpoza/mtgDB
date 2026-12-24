@@ -25,6 +25,7 @@ export function PreconDialog({ decks, currency, onAdded, onClose }: {
   const [name, setName] = useState('')
   const [lang, setLang] = useState<Lang>('en')
   const [useSingles, setUseSingles] = useState(false)
+  const [paid, setPaid] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
@@ -63,7 +64,8 @@ export function PreconDialog({ decks, currency, onAdded, onClose }: {
     setError('')
     try {
       const { deck_id } = await api<{ deck_id: number }>('/import', 'POST', {
-        items: items.map((r) => ({ ...r, lang })), new_deck: name, use_singles: haveSingles && useSingles,
+        items: items.map((r) => ({ ...r, lang })), new_deck: name, paid: paid === '' ? null : Number(paid),
+        commander: items.filter((r) => r.commander).map((r) => r.oracle_id).slice(0, 2), use_singles: haveSingles && useSingles,
       })
       onAdded(`${name.trim()} is in your collection, with ${plural(total, 'card')}.`, deck_id)
     } catch (e) {
@@ -117,6 +119,11 @@ export function PreconDialog({ decks, currency, onAdded, onClose }: {
                   <small>Moves them from your singles into the deck, instead of adding them again</small></span>
               </label>
             )}
+            <label>Paid for all of them, in €
+              <input type="number" inputMode="decimal" min={0} max={1_000_000} step="any" placeholder="Optional" value={paid}
+                onChange={(e) => setPaid(e.target.value)} />
+              <small>Shared among the cards you add now, following what each is worth</small>
+            </label>
             <Problems rows={rows.filter((r) => r.problem)} hint="" />
             <ReviewList rows={rows} showSingles={haveSingles} onChange={setRows} />
           </>

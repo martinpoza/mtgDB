@@ -18,6 +18,7 @@ export function ImportDialog({ decks, initialDeck, onImported, onClose }: {
   const [deck, setDeck] = useState(initialDeck)
   const [rows, setRows] = useState<ListedCard[] | null>(null)
   const [useSingles, setUseSingles] = useState(true)
+  const [paid, setPaid] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -47,7 +48,7 @@ export function ImportDialog({ decks, initialDeck, onImported, onClose }: {
         else setError('There are no cards in this list.')
       } else {
         const { added, moved } = await api<{ added: number; moved: number }>('/import', 'POST', {
-          items, use_singles: haveSingles && useSingles,
+          items, paid: paid === '' ? null : Number(paid), use_singles: haveSingles && useSingles,
           deck_id: decks.find((d) => d.name === deck)?.id ?? null,
         })
         const to = deck || 'your singles'
@@ -90,6 +91,11 @@ export function ImportDialog({ decks, initialDeck, onImported, onClose }: {
                   <small>Moves them into the deck and adds only the copies that are missing</small></span>
               </label>
             )}
+            <label>Paid for all of them, in €
+              <input type="number" inputMode="decimal" min={0} max={1_000_000} step="any" placeholder="Optional" value={paid}
+                onChange={(e) => setPaid(e.target.value)} />
+              <small>Shared among the cards you add now, following what each is worth</small>
+            </label>
             <ReviewList rows={rows} showSingles={haveSingles} onChange={setRows} />
           </>
         )}

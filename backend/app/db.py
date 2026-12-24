@@ -37,7 +37,8 @@ CREATE TABLE IF NOT EXISTS cards (
     formats     TEXT NOT NULL DEFAULT '',   -- where it is legal: ',modern,commander,'
     power       TEXT NOT NULL DEFAULT '',   -- text, because it can be '*'
     toughness   TEXT NOT NULL DEFAULT '',
-    artist      TEXT NOT NULL DEFAULT ''
+    artist      TEXT NOT NULL DEFAULT '',
+    color_identity TEXT NOT NULL DEFAULT ''  -- 'C' is colorless; '' is not known yet
 );
 CREATE INDEX IF NOT EXISTS cards_oracle ON cards(oracle_id);
 CREATE INDEX IF NOT EXISTS cards_set ON cards(set_code, collector_number);
@@ -54,7 +55,8 @@ CREATE TABLE IF NOT EXISTS names (
 CREATE TABLE IF NOT EXISTS decks (
     id         INTEGER PRIMARY KEY,
     name       TEXT NOT NULL UNIQUE COLLATE NOCASE,
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    commander  TEXT NOT NULL DEFAULT ''     -- oracle ids, separated by commas
 );
 
 CREATE TABLE IF NOT EXISTS collection (
@@ -68,7 +70,35 @@ CREATE TABLE IF NOT EXISTS collection (
     confirmed INTEGER NOT NULL,          -- 0: the edition is still a guess
     notes     TEXT NOT NULL DEFAULT '',
     added_at  TEXT NOT NULL DEFAULT (datetime('now')),
+    paid      REAL NOT NULL DEFAULT 0,       -- euros, for paid_copies together
+    paid_copies INTEGER NOT NULL DEFAULT 0,  -- copies whose price is known
     deck_id   INTEGER REFERENCES decks(id)  -- NULL: not in a deck
+);
+
+-- Prices of owned and wanted cards. A row is only added when something changes.
+CREATE TABLE IF NOT EXISTS price_history (
+    card_id TEXT NOT NULL REFERENCES cards(id),
+    day     TEXT NOT NULL,
+    eur REAL, eur_foil REAL, eur_etched REAL,
+    usd REAL, usd_foil REAL, usd_etched REAL,
+    PRIMARY KEY (card_id, day)
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS wishlist (
+    id        INTEGER PRIMARY KEY,
+    oracle_id TEXT NOT NULL,
+    card_id   TEXT REFERENCES cards(id),    -- NULL: any edition
+    finish    TEXT NOT NULL,
+    quantity  INTEGER NOT NULL CHECK (quantity > 0),
+    target    REAL,                          -- euros
+    added_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Devices that entered the password. Only a hash of their key is kept.
+CREATE TABLE IF NOT EXISTS sessions (
+    key_hash   TEXT PRIMARY KEY,
+    device     TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
 CREATE TABLE IF NOT EXISTS value_history (
@@ -84,7 +114,11 @@ CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 COLLECTION_KEY = "card_id, finish, condition, lang, location, confirmed, COALESCE(deck_id, 0)"
 
 # Columns added after the first release, for databases created before them.
-NEW_CARD_COLUMNS = ("oracle_text", "keywords", "formats", "power", "toughness", "artist")
+NEW_CARD_COLUMNS = ("oracle_text", "keywords", "formats", "power", "toughness", "artist", "color_identity")
+NEW_COLUMNS = {
+    "decks": {"commander": "TEXT NOT NULL DEFAULT ''"},
+    "collection": {"paid": "REAL NOT NULL DEFAULT 0", "paid_copies": "INTEGER NOT NULL DEFAULT 0"},
+}
 
 
 def connect() -> sqlite3.Connection:
@@ -100,6 +134,12 @@ def init() -> None:
     conn = connect()
     conn.executescript(SCHEMA)
     _add_decks(conn)
+    with conn:
+        for table, columns in NEW_COLUMNS.items():
+            present = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+            for column, kind in columns.items():
+                if column not in present:
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
     existing = {row["name"] for row in conn.execute("PRAGMA table_info(cards)")}
     missing = [c for c in NEW_CARD_COLUMNS if c not in existing]
     if missing:

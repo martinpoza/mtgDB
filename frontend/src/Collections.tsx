@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { api, money, plural, type Currency, type Deck, type Stats, type Summary } from './api'
+import { DeckAnalysis } from './DeckAnalysis'
 import { Dialog } from './Dialog'
 import { Arrow } from './MoveMenu'
 
@@ -7,7 +8,7 @@ import { Arrow } from './MoveMenu'
 export type Opened = string | null
 
 /** One row for all cards, each deck and the singles. The open one shows its list, given as children. */
-export function Collections({ stats, currency, opened, searching, loaded, children, onOpen, onChanged, onAdd, onImport, onEditions, onPrecon }: {
+export function Collections({ stats, currency, opened, searching, loaded, children, onOpen, onChanged, onAdd, onImport, onEditions, onPrecon, onScan, version }: {
   stats: Stats
   currency: Currency
   opened: Opened
@@ -20,6 +21,8 @@ export function Collections({ stats, currency, opened, searching, loaded, childr
   onImport: (deck: string) => void
   onEditions: () => void
   onPrecon: () => void
+  onScan: () => void
+  version: number
 }) {
   const [creating, setCreating] = useState(false)
   const open = useRef<HTMLLIElement>(null)
@@ -43,6 +46,7 @@ export function Collections({ stats, currency, opened, searching, loaded, childr
     <section className="collections" aria-label="Your decks and singles">
       <header>
         <h2>Decks and singles</h2>
+        <button onClick={onScan}>Scan cards</button>
         <button onClick={onPrecon}>Add a precon</button>
         <button onClick={() => onImport('')}>Import a list</button>
         <button className="primary" onClick={() => setCreating(true)}>Create deck</button>
@@ -64,7 +68,7 @@ export function Collections({ stats, currency, opened, searching, loaded, childr
                   <div className="deck-actions"><button className="flush" onClick={onEditions}>Change editions</button></div>
                 )}
                 {deck && (
-                  <DeckActions deck={deck} onEditions={onEditions} onAdd={() => onAdd(deck.name)} onImport={() => onImport(deck.name)}
+                  <DeckActions deck={deck} version={version} onEditions={onEditions} onAdd={() => onAdd(deck.name)} onImport={() => onImport(deck.name)}
                     onChanged={onChanged} onDeleted={() => { onOpen(null); onChanged() }} />
                 )}
                 {deck && !deck.cards
@@ -109,14 +113,16 @@ function CreateDeck({ onCreated, onClose }: { onCreated: (id: number) => void; o
   )
 }
 
-function DeckActions({ deck, onAdd, onImport, onEditions, onChanged, onDeleted }: {
+function DeckActions({ deck, version, onAdd, onImport, onEditions, onChanged, onDeleted }: {
   deck: Deck
+  version: number
   onAdd: () => void
   onImport: () => void
   onEditions: () => void
   onChanged: () => void
   onDeleted: () => void
 }) {
+  const [analysing, setAnalysing] = useState(false)
   const [mode, setMode] = useState<'rename' | 'delete' | null>(null)
   const [name, setName] = useState(deck.name)
   const [error, setError] = useState('')
@@ -133,6 +139,7 @@ function DeckActions({ deck, onAdd, onImport, onEditions, onChanged, onDeleted }
   }
 
   return (
+    <>
     <div className="deck-actions">
       {mode === 'rename' ? (
         <form onSubmit={(e) => { e.preventDefault(); send('PATCH', onChanged, { name }) }}>
@@ -152,11 +159,14 @@ function DeckActions({ deck, onAdd, onImport, onEditions, onChanged, onDeleted }
           <button className="primary" onClick={onAdd}>Add cards</button>
           <button onClick={onImport}>Import a list</button>
           {deck.cards > 0 && <button onClick={onEditions}>Change editions</button>}
+          {deck.cards > 0 && <button aria-expanded={analysing} onClick={() => setAnalysing(!analysing)}>Analyse</button>}
           <button className="quiet" onClick={() => { setName(deck.name); setMode('rename') }}>Rename</button>
           <button className="quiet" onClick={() => setMode('delete')}>Delete deck</button>
         </>
       )}
       {error && <p className="error" role="alert">{error}</p>}
     </div>
+    {analysing && deck.cards > 0 && <DeckAnalysis deck={deck.id} version={version} />}
+    </>
   )
 }

@@ -14,6 +14,13 @@ Catalog for a Magic: The Gathering collection. It runs on your own PC and uses c
 - Shows prices in EUR (Cardmarket) and USD (TCGplayer), refreshed daily, and the total value.
 - Finds cards from a description in English or Spanish: "blue uncommon sorceries that cost less than 3". This is free and runs on your PC.
 - Exports the whole collection to CSV.
+- Scans cards with a webcam or phone camera, or from photos. It reads the title and the small print on your PC, so it is free and no picture leaves it.
+- Follows the price of each card, shows the biggest rises and drops, and compares what you paid with today's value.
+- Analyses a deck: mana curve, colors, types and the formats where it is legal. It also says what you are missing to build a deck, and its cost.
+- Keeps a wishlist with target prices, lists your spare copies and says whether a trade is fair.
+- Shows how much of each set you have and what it costs to finish it.
+- Makes backups by itself and lets you go back to any of them.
+- Works on your phone, with a password.
 
 ## Start it
 
@@ -39,9 +46,33 @@ It looks in your collection first. Add "that exist" to search every Magic card, 
 
 It works with word lists, not AI, so it does not follow a conversation and an unusual sentence can confuse it. To teach it a word, edit the lists at the top of `backend/app/ask.py`.
 
+## Scan cards
+
+Press **Scan cards**, hold a card inside the frame, and change to the next one when its name appears. The cards wait in a list, so you can correct it, save it as text or CSV, or add it to a deck.
+
+The same card twice in a row is not added again by itself: press **One more copy**. Choose **Foil** before scanning foils, since a camera cannot tell. When the small print cannot be read, the card is marked with its edition to check.
+
+## Use it on your phone
+
+mtgDB stays on your PC, which has to be on. [Tailscale](https://tailscale.com) connects your own devices privately, and is free for personal use.
+
+1. In mtgDB, open **On your phone** and choose a password.
+2. Install Tailscale on the PC and on the phone, with the same account.
+3. On the PC, run this once:
+
+```powershell
+tailscale serve --bg 8000
+```
+
+4. Open the address it gives you on the phone, and add it to the home screen.
+
+mtgDB only listens on your PC. Anything that comes from another device needs the password, and only a hash of it is stored. Do not use `tailscale funnel`, which would open the address to the whole internet.
+
 ## Your data
 
 Everything is in one file, `mtgdb.db`, in the `.mtgdb` folder of your user folder. It is not part of this repository. Set the `MTGDB_DATA_DIR` environment variable to keep it somewhere else.
+
+Backups are in the `backups` folder next to it. They hold your cards, decks, wishlist and price history, but not the password. They are on the same disk, so download one now and then and keep it elsewhere.
 
 Prices are for the printing in general. Scryfall has no separate prices for Spanish cards or for each condition.
 
@@ -75,6 +106,13 @@ The API is documented at http://localhost:8000/docs while the backend is running
 | `backend/app/collection.py` | Collection queries |
 | `backend/app/finder.py` | Card search by any combination of filters |
 | `backend/app/ask.py` | Turns a question into filters |
+| `backend/app/analysis.py` | Deck analysis and missing cards |
+| `backend/app/market.py` | Wishlist, trades and sets |
+| `backend/app/prices.py` | Price history and what was paid |
+| `backend/app/scan.py` | Reads cards in pictures |
+| `backend/app/backup.py` | Backups and going back to them |
+| `backend/app/access.py` | Password for other devices |
+| `backend/app/housekeeping.py` | What is done every hour |
 | `backend/app/main.py` | API |
 | `backend/app/db.py` | Database tables |
 | `frontend/src/` | React interface |
@@ -85,7 +123,9 @@ The API is documented at http://localhost:8000/docs while the backend is running
 - [x] Search, add and edit interface
 - [x] Find cards by description
 - [x] Add many cards at once from a pasted list or CSV
-- [ ] Scan cards with a webcam or phone camera
+- [x] Scan cards with a webcam or phone camera
+- [x] Backups, price history, deck analysis, wishlist, trades and set completion
+- [x] Use it from a phone
 
 ---
 

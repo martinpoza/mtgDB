@@ -115,5 +115,5 @@ def test_changes_are_saved_before_answering(client):  # noqa: F811
             await send(message)
         await app(scope, receive, check)
 
-    assert TestClient(spy).post("/api/decks", json={"name": "Burn"}).status_code == 201
+    assert TestClient(spy, base_url="http://localhost", client=("127.0.0.1", 5000)).post("/api/decks", json={"name": "Burn"}).status_code == 201
     assert saved == [1]

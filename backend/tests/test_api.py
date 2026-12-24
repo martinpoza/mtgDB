@@ -34,7 +34,7 @@ CARDS = [
 def client(tmp_path, monkeypatch):
     monkeypatch.setattr(db, "DATA_DIR", tmp_path)
     monkeypatch.setattr(catalog, "update_if_stale", lambda: None)
-    with TestClient(app) as client:
+    with TestClient(app, base_url="http://localhost", client=("127.0.0.1", 5000)) as client:
         conn = db.connect()
         catalog.import_cards(conn, CARDS)
         conn.close()
@@ -160,7 +160,7 @@ def test_closing_the_app_stops_an_update(tmp_path, monkeypatch):
 
     monkeypatch.setattr(db, "DATA_DIR", tmp_path)
     monkeypatch.setattr(catalog, "_download", endless_download)
-    with TestClient(app) as client:  # An empty database starts an update.
+    with TestClient(app, base_url="http://localhost", client=("127.0.0.1", 5000)) as client:  # An empty database starts an update.
         assert client.get("/api/status").json()["running"]
     assert not catalog._worker.is_alive()
     assert catalog.state["running"] is False and catalog.state["error"] is None

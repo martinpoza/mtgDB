@@ -14,6 +14,7 @@ export interface Draft {
   deck: string // '' is no deck; a new name creates it
   deck_copies?: number // how many change deck, when not all of them
   notes: string
+  paid: string // euros per copy, '' when not known
 }
 
 interface Props {
@@ -124,6 +125,10 @@ export function CardForm({ oracleId, draft, onChange, currency, locations, decks
           <input list="locations" maxLength={100} placeholder="Box or binder" value={draft.location}
             onChange={(e) => set({ location: e.target.value })} />
           <datalist id="locations">{locations.map((l) => <option key={l} value={l} />)}</datalist>
+        </label>
+        <label className="wide">Paid per copy, in €
+          <input type="number" inputMode="decimal" min={0} max={1_000_000} step="any" placeholder="If you remember"
+            value={draft.paid} onChange={(e) => set({ paid: e.target.value })} />
         </label>
         <label className="wide">Notes
           <input maxLength={2000} value={draft.notes} onChange={(e) => set({ notes: e.target.value })} />

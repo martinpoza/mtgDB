@@ -105,5 +105,6 @@ def read(conn: sqlite3.Connection, file: str) -> dict | None:
                               "problem": "This card is not in your card data yet. Update the prices and try again."})
                 continue
             finish = "etched" if card.get("isEtched") else "foil" if card.get("isFoil") else "nonfoil"
-            items.append(importer.listed(conn, found, line=line, quantity=card["count"], finish=finish, exact=True))
+            items.append(importer.listed(conn, found, line=line, quantity=card["count"], finish=finish, exact=True)
+                         | {"commander": board == "commander"})
     return {"name": deck["name"], "items": items}

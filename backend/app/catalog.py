@@ -17,7 +17,7 @@ from pathlib import Path
 
 import httpx
 
-from . import db
+from . import db, prices
 from .collection import record_value
 from .text import normalize
 
@@ -94,6 +94,7 @@ def _row(card: dict) -> dict:
                          if s in ("legal", "restricted")]),
         "power": card.get("power") or face.get("power", ""),
         "toughness": card.get("toughness") or face.get("toughness", ""),
+        "color_identity": "".join(c for c in "WUBRG" if c in card.get("color_identity", [])) or "C",
         "artist": card.get("artist") or face.get("artist", ""),
     }
     for key in PRICES:
@@ -135,6 +136,7 @@ def import_cards(conn: sqlite3.Connection, cards: Iterable[dict]) -> int:
         )
         _rebuild_names(conn)
         record_value(conn)
+        prices.record(conn)
     return len(rows)
 
 

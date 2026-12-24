@@ -15,7 +15,7 @@ def unit_price(currency: str) -> str:
 
 ENTRY = f"""
 SELECT e.id, e.card_id, e.quantity, e.finish, e.condition, e.lang, e.location,
-       e.confirmed, e.notes, e.added_at,
+       e.confirmed, e.notes, e.added_at, e.paid, e.paid_copies,
        c.oracle_id, c.name, c.name_es, c.set_code, c.set_name, c.collector_number,
        c.rarity, c.type_line, c.mana_cost, c.colors, c.finishes, c.scryfall_uri, c.artist,
        CASE WHEN e.lang = 'es' THEN COALESCE(c.image_es, c.image) ELSE c.image END AS image,
@@ -135,12 +135,14 @@ def default_printing(conn: sqlite3.Connection, oracle_id: str, lang: str = "en",
 
 def add(conn: sqlite3.Connection, entry: dict) -> dict:
     """Add copies. Identical copies are merged into one entry."""
-    columns = (*IDENTITY, "quantity", "notes")
+    columns = (*IDENTITY, "quantity", "notes", "paid", "paid_copies")
+    entry = {"paid": 0, "paid_copies": 0} | entry
     row = conn.execute(
         f"INSERT INTO collection ({', '.join(columns)}) "
         f"VALUES ({', '.join(':' + c for c in columns)}) "
         f"ON CONFLICT ({COLLECTION_KEY}) DO UPDATE SET "
         "quantity = quantity + excluded.quantity, "
+        "paid = paid + excluded.paid, paid_copies = paid_copies + excluded.paid_copies, "
         "notes = CASE WHEN notes = '' OR notes = excluded.notes THEN excluded.notes "
         "WHEN excluded.notes = '' THEN notes ELSE notes || char(10) || excluded.notes END "
         "RETURNING id", entry
@@ -149,7 +151,10 @@ def add(conn: sqlite3.Connection, entry: dict) -> dict:
 
 
 def update(conn: sqlite3.Connection, current: dict, changes: dict) -> dict:
-    entry = {k: current[k] for k in (*IDENTITY, "quantity", "notes")} | changes
+    entry = {k: current[k] for k in (*IDENTITY, "quantity", "notes", "paid", "paid_copies")} | changes
+    if entry["paid_copies"] > entry["quantity"]:  # Some copies are gone, and what they cost with them.
+        entry["paid"] *= entry["quantity"] / entry["paid_copies"]
+        entry["paid_copies"] = entry["quantity"]
     twin = conn.execute(
         "SELECT id FROM collection WHERE id != :id AND "
         + " AND ".join(f"{c} IS :{c}" for c in IDENTITY), entry | {"id": current["id"]}
@@ -168,8 +173,12 @@ def move(conn: sqlite3.Connection, entry: dict, deck_id: int | None, copies: int
     """Put some copies of an entry in a deck, or take them out. The others stay."""
     if copies >= entry["quantity"]:
         return update(conn, entry, {"deck_id": deck_id} | changes)
-    conn.execute("UPDATE collection SET quantity = quantity - ? WHERE id = ?", (copies, entry["id"]))
-    columns = {k: entry[k] for k in (*IDENTITY, "notes")}
+    paid_copies = min(copies, entry["paid_copies"])
+    paid = entry["paid"] * paid_copies / entry["paid_copies"] if paid_copies else 0
+    conn.execute(
+        "UPDATE collection SET quantity = quantity - ?, paid = paid - ?, paid_copies = paid_copies - ? WHERE id = ?",
+        (copies, paid, paid_copies, entry["id"]))
+    columns = {k: entry[k] for k in (*IDENTITY, "notes")} | {"paid": paid, "paid_copies": paid_copies}
     return add(conn, columns | {"deck_id": deck_id, "quantity": copies} | changes)
 
 

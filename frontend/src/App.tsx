@@ -2,19 +2,23 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'rea
 import { AddDialog } from './AddDialog'
 import {
   api, CONDITIONS, FINISHES, markLoaded, money, OUTDATED, plural,
-  type CatalogCard, type Currency, type DayValue, type Entry, type Finish, type Page,
-  type Stats, type Status,
+  type Currency, type DayValue, type Entry, type Finish, type NameMatch, type Page,
+  type Stats, type Status, type Wish,
 } from './api'
 import { Ask } from './Ask'
+import type { Draft } from './CardForm'
 import { Collections, type Opened } from './Collections'
 import { EditionsDialog } from './EditionsDialog'
 import { EditDialog } from './EditDialog'
+import { Extras } from './Extras'
 import { Galaxy } from './Galaxy'
 import { Hero } from './Hero'
 import { ImportDialog } from './ImportDialog'
 import { ManaFilter } from './ManaFilter'
 import { MoveMenu } from './MoveMenu'
 import { PreconDialog } from './PreconDialog'
+import { ScanDialog } from './ScanDialog'
+import { fulfil } from './WishlistPanel'
 
 const NO_FILTERS = { q: '', color: '', rarity: '', set_code: '', location: '', unconfirmed: false }
 const PAGE_SIZE = 60
@@ -32,9 +36,10 @@ export function App() {
   const [status, setStatus] = useState<Status | null>(null)
   const [version, setVersion] = useState(0) // bumped to reload the collection
   const [history, setHistory] = useState<DayValue[]>([])
-  const [adding, setAdding] = useState<{ card?: CatalogCard; deck?: string } | null>(null)
+  const [adding, setAdding] = useState<{ card?: NameMatch; draft: Partial<Draft>; wish?: Wish } | null>(null)
   const [importing, setImporting] = useState<string | null>(null) // name of the deck, '' for singles
   const [changingEditions, setChangingEditions] = useState(false)
+  const [scanning, setScanning] = useState(false)
   const [addingPrecon, setAddingPrecon] = useState(false)
   const [message, setMessage] = useState('')
   const [asking, setAsking] = useState(false)
@@ -177,7 +182,7 @@ export function App() {
           ))}
         </div>
         <button aria-expanded={asking} disabled={!ready} onClick={() => setAsking(!asking)}>Ask for cards</button>
-        <button className="primary" disabled={!ready} onClick={() => setAdding({})}>Add cards</button>
+        <button className="primary" disabled={!ready} onClick={() => setAdding({ draft: {} })}>Add cards</button>
       </header>
 
       <main>
@@ -201,8 +206,9 @@ export function App() {
 
         {stats && (
           <Collections stats={stats} currency={currency} opened={opened} searching={!!filters.q} loaded={!!page}
-            onOpen={open} onChanged={reload} onAdd={(deck) => setAdding({ deck })} onImport={setImporting}
-            onEditions={() => setChangingEditions(true)} onPrecon={() => setAddingPrecon(true)}>
+            onOpen={open} onChanged={reload} onAdd={(deck) => setAdding({ draft: { deck } })} onImport={setImporting}
+            onEditions={() => setChangingEditions(true)} onPrecon={() => setAddingPrecon(true)}
+            version={version} onScan={() => setScanning(true)}>
             <search className="filters">
               <ManaFilter counts={shown?.colors} value={filters.color} onChange={(color) => filter({ color })} />
               <div className="selects">
@@ -277,6 +283,10 @@ export function App() {
             )}
           </Collections>
         )}
+        {stats && ready && (
+          <Extras stats={stats} currency={currency} version={version} onChanged={changed} onFind={search}
+            onGot={(card, draft, wish) => setAdding({ card, draft, wish })} />
+        )}
 
         <footer className="bottom">
           <span>{status?.prices_updated_at
@@ -286,23 +296,31 @@ export function App() {
         </footer>
       </main>
 
-      <Ask open={asking} currency={currency} onOpen={setEditing} onAdd={(card) => setAdding({ card })}
+      <Ask open={asking} currency={currency} onOpen={setEditing} onAdd={(card) => setAdding({
+        card: { ...card, matched: card.name, lang: 'en' },
+        draft: {
+          card_id: card.card_id,
+          finish: (card.finishes.includes('nonfoil') ? 'nonfoil' : card.finishes.split(',')[0]) as Finish,
+        },
+      })}
         onClose={() => setAsking(false)} />
 
       {adding && <AddDialog currency={currency} locations={stats?.locations ?? []} decks={decks}
-        initial={{
-          card: adding.card && { ...adding.card, matched: adding.card.name, lang: 'en' },
-          draft: adding.card ? {
-            card_id: adding.card.card_id,
-            finish: (adding.card.finishes.includes('nonfoil') ? 'nonfoil' : adding.card.finishes.split(',')[0]) as Finish,
-          } : { deck: adding.deck ?? '' },
-        }}
-        onAdded={reload} onClose={() => setAdding(null)} />}
+        initial={adding}
+        onAdded={async (copies) => {
+          if (adding.wish) {
+            await fulfil(adding.wish, copies).catch((e) => setError(e.message))
+            setAdding(null)
+            changed(`${adding.wish.name} is in your collection.`)
+          } else reload()
+        }} onClose={() => setAdding(null)} />}
       {changingEditions && !!page?.cards && <EditionsDialog filters={listed().toString()} cards={page.cards}
         filtered={filtered} currency={currency} onClose={() => setChangingEditions(false)}
         list={opened === 'all' ? 'your collection' : opened === '0' ? 'your singles'
           : decks.find((d) => String(d.id) === opened)?.name ?? ''}
         onChanged={(text) => { setChangingEditions(false); changed(text) }} />}
+      {scanning && <ScanDialog decks={decks} currency={currency} onClose={() => setScanning(false)}
+        onAdded={(text) => { setScanning(false); changed(text) }} />}
       {addingPrecon && <PreconDialog decks={decks} currency={currency} onClose={() => setAddingPrecon(false)}
         onAdded={(text, deck) => { setAddingPrecon(false); changed(text); open(String(deck)) }} />}
       {importing !== null && <ImportDialog decks={decks} initialDeck={importing} onClose={() => setImporting(null)}

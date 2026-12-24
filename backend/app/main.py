@@ -4,11 +4,13 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Response
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import ask, catalog, collection, db, importer, precons
+from . import access, analysis, ask, backup, catalog, collection, db, housekeeping, importer, market, precons, prices, scan
 from .text import normalize
 
 # "function" saves before answering, so the page can ask for the new totals at once.
@@ -20,13 +22,18 @@ Lang = Literal["en", "es"]
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    backup.save_if_changed()  # Before anything can change how the data is stored.
     db.init()
     catalog.update_if_stale()
+    stop = housekeeping.start()
     yield
+    stop()
     catalog.stop_update()
+    backup.save_if_changed()
 
 
 app = FastAPI(title="mtgDB", lifespan=lifespan)
+app.add_middleware(access.Guard)
 
 
 class NewEntry(BaseModel):
@@ -41,6 +48,7 @@ class NewEntry(BaseModel):
     location: str = Field("", max_length=100)
     deck: str = Field("", max_length=100)  # Created if there is none with this name.
     notes: str = Field("", max_length=2000)
+    paid_each: float | None = Field(None, ge=0, le=1_000_000)  # euros
 
 
 class EntryChanges(BaseModel):
@@ -54,6 +62,7 @@ class EntryChanges(BaseModel):
     deck_copies: int | None = Field(None, ge=1)  # How many change deck. All, if not given.
     notes: str | None = Field(None, max_length=2000)
     confirmed: bool | None = None
+    paid_each: Annotated[float, Field(ge=0, le=1_000_000)] | Literal[""] | None = None  # '': not known
 
 
 def pick_finish(card, wanted: str | None) -> str:
@@ -63,6 +72,11 @@ def pick_finish(card, wanted: str | None) -> str:
     if wanted not in available:
         raise HTTPException(422, f"This printing does not exist in {wanted}")
     return wanted
+
+
+def paid(each: float | Literal[""] | None, copies: int) -> dict:
+    known = each not in (None, "")
+    return {"paid": each * copies if known else 0, "paid_copies": copies if known else 0}
 
 
 def find_card(conn, card_id: str):
@@ -209,11 +223,12 @@ def export_csv(conn: Conn):
     out = io.StringIO()
     writer = csv.writer(out)
     writer.writerow(["quantity", "name", "set", "collector_number", "finish", "condition",
-                     "lang", "location", "deck", "confirmed", "notes", "eur", "usd", "scryfall_id"])
+                     "lang", "location", "deck", "confirmed", "notes", "paid_eur", "eur", "usd", "scryfall_id"])
     for r in conn.execute(f"{collection.ENTRY} ORDER BY c.name, e.id"):
         writer.writerow([r["quantity"], r["name"], r["set_code"], r["collector_number"],
                          r["finish"], r["condition"], r["lang"], r["location"], r["deck"] or "",
-                         r["confirmed"], r["notes"], r["eur"], r["usd"], r["card_id"]])
+                         r["confirmed"], r["notes"], round(r["paid"], 2) if r["paid_copies"] else "",
+                         r["eur"], r["usd"], r["card_id"]])
     # The BOM makes Excel read accents correctly.
     return Response("\ufeff" + out.getvalue(), media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": 'attachment; filename="mtgdb-collection.csv"'})
@@ -239,6 +254,7 @@ def add_entry(conn: Conn, new: NewEntry):
         "confirmed": int(new.card_id is not None),
         "quantity": new.quantity,
         "notes": new.notes.strip(),
+        **paid(new.paid_each, new.quantity),
     })
 
 
@@ -249,6 +265,8 @@ def edit_entry(conn: Conn, entry_id: int, body: EntryChanges):
         raise HTTPException(404, "Entry not found")
     changes = body.model_dump(exclude_none=True)
     deck, deck_copies = changes.pop("deck", None), changes.pop("deck_copies", None)
+    if "paid_each" in changes:
+        changes |= paid(changes.pop("paid_each"), changes.get("quantity", current["quantity"]))
     for key in ("location", "notes"):
         if key in changes:
             changes[key] = changes[key].strip()
@@ -306,6 +324,27 @@ def rename_deck(conn: Conn, deck_id: int, body: DeckName):
     return {"id": deck_id, "name": body.name.strip()}
 
 
+@app.get("/api/decks/{deck_id}/analysis")
+def analyse_deck(conn: Conn, deck_id: int):
+    if not (result := analysis.analyse(conn, deck_id)):
+        raise HTTPException(404, "Deck not found")
+    return result
+
+
+class Commander(BaseModel):
+    oracle_ids: list[str] = Field(max_length=2)  # Two for partners and similar.
+
+
+@app.put("/api/decks/{deck_id}/commander")
+def choose_commander(conn: Conn, deck_id: int, body: Commander):
+    owned = {r[0] for r in conn.execute(
+        "SELECT c.oracle_id FROM collection e JOIN cards c ON c.id = e.card_id WHERE e.deck_id = ?", (deck_id,))}
+    if not set(body.oracle_ids) <= owned:
+        raise HTTPException(422, "The commander must be in the deck")
+    conn.execute("UPDATE decks SET commander = ? WHERE id = ?", (",".join(dict.fromkeys(body.oracle_ids)), deck_id))
+    return analyse_deck(conn, deck_id)
+
+
 @app.delete("/api/decks/{deck_id}", status_code=204)
 def delete_deck(conn: Conn, deck_id: int):
     if not collection.delete_deck(conn, deck_id):
@@ -327,10 +366,18 @@ class ListedCard(BaseModel):
     notes: str = Field("", max_length=2000)
 
 
+@app.post("/api/plan")
+def plan_deck(conn: Conn, body: CardList):
+    """What is missing to build a deck from a list. Saves nothing."""
+    return analysis.plan(conn, body.text)
+
+
 class Import(BaseModel):
     items: list[ListedCard] = Field(min_length=1, max_length=importer.MAX_ROWS)
     deck_id: int | None = None
     new_deck: str = Field("", max_length=100)  # Create this deck and put the cards in it.
+    commander: list[str] = Field([], max_length=2)  # oracle ids
+    paid: float | None = Field(None, ge=0, le=1_000_000)  # euros, for everything together
     use_singles: bool = False  # Move copies that are already owned before adding new ones.
 
 
@@ -340,6 +387,16 @@ def read_list(conn: Conn, body: CardList):
     return importer.read(conn, body.text)
 
 
+def share_price(conn, items: list[ListedCard], paid: float) -> list[float]:
+    """Divide what a whole deck cost among its cards, following what each is worth."""
+    worth = []
+    for item in items:
+        card = conn.execute("SELECT * FROM cards WHERE id = ?", (item.card_id,)).fetchone()
+        worth.append((card and card["eur" if item.finish == "nonfoil" else f"eur_{item.finish}"]) or 0.05)
+    total = sum(w * item.quantity for w, item in zip(worth, items))
+    return [paid * w / total for w in worth]
+
+
 @app.post("/api/import", status_code=201)
 def import_list(conn: Conn, body: Import):
     """All or nothing: an error leaves the collection as it was."""
@@ -347,18 +404,269 @@ def import_list(conn: Conn, body: Import):
         raise HTTPException(404, "Deck not found")
     if name := body.new_deck.strip():
         body.deck_id = create_deck(conn, DeckName(name=name))["id"]
-    added = moved = 0
+    deck = body.deck_id and conn.execute("SELECT name FROM decks WHERE id = ?", (body.deck_id,)).fetchone()["name"]
+    moved = 0
+    new = []
     for item in body.items:
         taken = 0
         if body.deck_id and body.use_singles:
             taken = importer.take_singles(conn, item.model_dump(), body.deck_id)
         moved += taken
-        if new := item.quantity - taken:
-            entry = add_entry(conn, NewEntry(**item.model_dump(exclude={"quantity"}), quantity=new))
-            if body.deck_id:
-                collection.move(conn, entry, body.deck_id, new)
-            added += new
+        if item.quantity > taken:
+            new.append(item.model_copy(update={"quantity": item.quantity - taken}))
+    added = sum(item.quantity for item in new)
+    shares = share_price(conn, new, body.paid) if body.paid is not None and new else [None] * len(new)
+    for item, paid_each in zip(new, shares):
+        add_entry(conn, NewEntry(**item.model_dump(), deck=deck or "", paid_each=paid_each))
+    if body.deck_id and body.commander:
+        choose_commander(conn, body.deck_id, Commander(oracle_ids=body.commander))
     return {"added": added, "moved": moved, "deck_id": body.deck_id}
+
+
+@app.get("/api/prices/movers")
+def price_movers(conn: Conn, days: int = Query(30, ge=1, le=3650)):
+    return prices.movers(conn, days)
+
+
+@app.get("/api/prices/{card_id}")
+def price_history(conn: Conn, card_id: str):
+    return prices.history(conn, card_id)
+
+
+@app.get("/api/backups")
+def list_backups():
+    return backup.listing()
+
+
+@app.post("/api/backups", status_code=201)
+def make_backup():
+    if not backup.save("manual"):
+        raise HTTPException(409, "There is nothing to back up yet")
+    return backup.listing()
+
+
+@app.post("/api/backups/upload", status_code=201)
+async def upload_backup(request: Request):
+    """Checks a backup file and adds it to the list. Restores nothing."""
+    content = bytearray()
+    async for chunk in request.stream():
+        content += chunk
+        if len(content) > backup.MAX_SIZE:
+            raise HTTPException(413, "That file is too big to be a mtgDB backup")
+    try:
+        await run_in_threadpool(backup.receive, bytes(content))
+    except backup.Invalid as error:
+        raise HTTPException(422, str(error)) from error
+    return backup.listing()
+
+
+@app.get("/api/backups/{name}")
+def download_backup(name: str):
+    if not (path := backup.find(name)):
+        raise HTTPException(404, "Backup not found")
+    return FileResponse(path, filename=name, media_type="application/octet-stream")
+
+
+@app.post("/api/backups/{name}/restore")
+def restore_backup(name: str):
+    if not (path := backup.find(name)):
+        raise HTTPException(404, "Backup not found")
+    try:
+        return backup.restore(path)
+    except backup.Invalid as error:
+        raise HTTPException(422, str(error)) from error
+
+
+class Wish(BaseModel):
+    oracle_id: str
+    card_id: str | None = None  # None: any edition
+    finish: Finish = "nonfoil"
+    quantity: int = Field(1, ge=1, le=9999)
+    target: float | None = Field(None, ge=0, le=1_000_000)  # euros
+
+
+class Wishes(BaseModel):
+    items: list[Wish] = Field(min_length=1, max_length=importer.MAX_ROWS)
+
+
+class WishChanges(BaseModel):
+    quantity: int | None = Field(None, ge=1, le=9999)
+    target: Annotated[float, Field(ge=0, le=1_000_000)] | Literal[""] | None = None  # '': no target
+
+
+@app.get("/api/wishlist")
+def wishlist(conn: Conn):
+    return market.wishes(conn)
+
+
+@app.post("/api/wishlist", status_code=201)
+def add_wishes(conn: Conn, body: Wishes):
+    for item in body.items:
+        if item.card_id:
+            card = find_card(conn, item.card_id)
+            if card["oracle_id"] != item.oracle_id:
+                raise HTTPException(422, "That printing belongs to a different card")
+            item.finish = pick_finish(card, item.finish if item.finish in card["finishes"].split(",") else None)
+        elif not conn.execute("SELECT 1 FROM cards WHERE oracle_id = ?", (item.oracle_id,)).fetchone():
+            raise HTTPException(404, "Card not found")
+        market.wish(conn, **item.model_dump())
+    return market.wishes(conn)
+
+
+@app.patch("/api/wishlist/{wish_id}")
+def edit_wish(conn: Conn, wish_id: int, body: WishChanges):
+    changes = body.model_dump(exclude_none=True)
+    if changes.get("target") == "":
+        changes["target"] = None
+    if not conn.execute("SELECT 1 FROM wishlist WHERE id = ?", (wish_id,)).fetchone():
+        raise HTTPException(404, "Wish not found")
+    for column, value in changes.items():  # The names come from WishChanges.
+        conn.execute(f"UPDATE wishlist SET {column} = ? WHERE id = ?", (value, wish_id))
+    return market.wishes(conn)
+
+
+@app.delete("/api/wishlist/{wish_id}")
+def delete_wish(conn: Conn, wish_id: int):
+    if not conn.execute("DELETE FROM wishlist WHERE id = ?", (wish_id,)).rowcount:
+        raise HTTPException(404, "Wish not found")
+    return market.wishes(conn)
+
+
+@app.get("/api/trades/spares")
+def spare_cards(conn: Conn, keep: int = Query(4, ge=0, le=99)):
+    return market.spares(conn, keep)
+
+
+class Given(BaseModel):
+    id: int
+    quantity: int = Field(ge=1, le=9999)
+
+
+class Trade(BaseModel):
+    give: list[Given] = Field([], max_length=500)
+    receive: list[ListedCard] = Field([], max_length=500)
+
+
+@app.post("/api/trades")
+def make_trade(conn: Conn, body: Trade):
+    """Take out the cards given and add the ones received. All or nothing."""
+    if not body.give and not body.receive:
+        raise HTTPException(422, "The trade is empty")
+    for given in body.give:
+        entry = collection.get(conn, given.id)
+        if not entry or entry["quantity"] < given.quantity:
+            raise HTTPException(409, "You no longer have some of the cards you give")
+        if entry["quantity"] == given.quantity:
+            conn.execute("DELETE FROM collection WHERE id = ?", (given.id,))
+        else:
+            collection.update(conn, entry, {"quantity": entry["quantity"] - given.quantity})
+    for item in body.receive:
+        add_entry(conn, NewEntry(**item.model_dump()))
+    return {"given": sum(g.quantity for g in body.give), "received": sum(r.quantity for r in body.receive)}
+
+
+@app.get("/api/sets")
+def owned_sets(conn: Conn, every_version: bool = False):
+    return market.sets(conn, every_version)
+
+
+@app.get("/api/sets/{code}/missing")
+def missing_cards(conn: Conn, code: str, every_version: bool = False):
+    return market.missing(conn, code, every_version)
+
+
+MAX_PICTURE = 25 * 1024 * 1024
+
+
+@app.get("/api/scan", status_code=204)
+def prepare_scanner(conn: Conn):
+    """Call it when the camera opens, so that the first card is not slow."""
+    scan.prepare(conn)
+
+
+@app.post("/api/scan")
+async def scan_card(conn: Conn, request: Request, framed: bool = False, finish: Finish = "nonfoil"):
+    """The card in a picture, as a line to import, or null. The picture is not kept."""
+    content = bytearray()
+    async for chunk in request.stream():
+        content += chunk
+        if len(content) > MAX_PICTURE:
+            raise HTTPException(413, "That picture is too big")
+    try:
+        found = await run_in_threadpool(scan.recognise, conn, bytes(content), framed)
+    except scan.Unreadable as error:
+        raise HTTPException(422, "This file is not a picture that mtgDB can read") from error
+    if not found:
+        return None
+    exact = found["card_id"] is not None
+    card = (find_card(conn, found["card_id"]) if exact
+            else collection.default_printing(conn, found["oracle_id"], found["lang"], finish))
+    return importer.listed(conn, card, line=card["name"], quantity=1, finish=finish, exact=exact, lang=found["lang"])
+
+
+class Password(BaseModel):
+    password: str = Field(min_length=8, max_length=200)
+
+
+class SignIn(BaseModel):
+    password: str = Field(max_length=200)
+    device: str = Field("Unknown device", max_length=100)
+
+
+def only_here(request: Request) -> None:
+    if not access.is_local(request):
+        raise HTTPException(403, "This can only be changed on the PC where mtgDB runs")
+
+
+@app.get("/api/session")
+def session(conn: Conn, request: Request):
+    local = access.is_local(request)
+    return {"local": local, "signed_in": local or access.signed_in(conn, request),
+            "password_set": access.password_set(conn)}
+
+
+@app.post("/api/session", status_code=204)
+def sign_in(conn: Conn, request: Request, response: Response, body: SignIn):
+    if not access.password_set(conn):
+        raise HTTPException(403, "First set a password in mtgDB on your PC")
+    try:
+        key = access.sign_in(conn, body.password, body.device)
+    except access.TooMany as error:
+        raise HTTPException(429, "Too many wrong passwords. Wait 15 minutes and try again") from error
+    if not key:
+        raise HTTPException(401, "That is not the password")
+    response.set_cookie(access.COOKIE, key, max_age=access.YEAR, httponly=True, samesite="strict",
+                        secure=access.is_https(request))
+
+
+@app.delete("/api/session", status_code=204)
+def sign_out(conn: Conn, request: Request, response: Response):
+    access.sign_out(conn, request)
+    response.delete_cookie(access.COOKIE)
+
+
+@app.get("/api/access", dependencies=[Depends(only_here)])
+def devices(conn: Conn):
+    rows = conn.execute("SELECT rowid AS id, device, created_at FROM sessions ORDER BY created_at DESC")
+    return {"password_set": access.password_set(conn), "devices": [dict(r) for r in rows]}
+
+
+@app.put("/api/access/password", dependencies=[Depends(only_here)])
+def change_password(conn: Conn, body: Password):
+    access.set_password(conn, body.password)
+    return devices(conn)
+
+
+@app.delete("/api/access/password", dependencies=[Depends(only_here)])
+def remove_password(conn: Conn):
+    access.set_password(conn, None)
+    return devices(conn)
+
+
+@app.delete("/api/access/devices/{device_id}", dependencies=[Depends(only_here)])
+def sign_device_out(conn: Conn, device_id: int):
+    conn.execute("DELETE FROM sessions WHERE rowid = ?", (device_id,))
+    return devices(conn)
 
 
 NO_PRECONS = "The precon decks could not be downloaded. Check your internet connection and try again."
