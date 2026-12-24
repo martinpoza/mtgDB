@@ -194,7 +194,7 @@ dialog header .quiet { margin-right: -0.9rem; }
 dialog form { display: grid; gap: 1.25rem; }
 dialog footer { display: flex; justify-content: flex-end; align-items: center; gap: 0.5rem; position: sticky; bottom: 0; margin-inline: -1.75rem; padding: 1rem 1.75rem; background: var(--raised); }
 dialog label:not(.edition) { display: grid; gap: 0.35rem; font-size: 0.875rem; color: var(--soft); }
-dialog label:not(.check) > input, dialog label > select { font-size: 1rem; color: var(--ink); width: 100%; }
+dialog label > input, dialog label > select { font-size: 1rem; color: var(--ink); width: 100%; }
 .card-links { color: var(--soft); }
 .card-form { display: grid; grid-template-columns: 17rem minmax(0, 1fr); gap: 1.75rem; }
 .card-form-fields { display: grid; gap: 1.25rem; align-content: start; }
