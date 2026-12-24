@@ -22,11 +22,12 @@ SELECT e.id, e.card_id, e.quantity, e.finish, e.condition, e.lang, e.location,
 FROM collection e JOIN cards c ON c.id = e.card_id
 """
 
+# NULLS LAST and not "eur IS NULL": inside an expression, eur would be the non-foil price.
 SORTS = {
     "added": "e.id DESC",
     "name": "c.name COLLATE NOCASE, e.id",
-    "price": "eur IS NULL, eur DESC, e.id",
-    "price_usd": "usd IS NULL, usd DESC, e.id",
+    "price": "eur DESC NULLS LAST, e.id",
+    "price_usd": "usd DESC NULLS LAST, e.id",
     "set": "c.released_at DESC, c.set_code, CAST(c.collector_number AS INTEGER), e.id",
     "quantity": "e.quantity DESC, c.name COLLATE NOCASE, e.id",
 }
@@ -80,7 +81,7 @@ def search(conn, q="", color="", rarity="", set_code="", location=None,
     featured = None
     if offset == 0:  # The most valuable match illustrates the page.
         featured = conn.execute(
-            f"{ENTRY} {condition} ORDER BY e.confirmed DESC, eur IS NULL, eur DESC LIMIT 1", args
+            f"{ENTRY} {condition} ORDER BY e.confirmed DESC, eur DESC NULLS LAST LIMIT 1", args
         ).fetchone()
     return {
         **dict(totals),

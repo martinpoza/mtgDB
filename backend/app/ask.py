@@ -7,10 +7,11 @@ card names and rules text, and words that match nothing are reported back.
 
 import re
 import sqlite3
+from difflib import get_close_matches
 from functools import lru_cache
 
 from . import db
-from .finder import CardQuery, find
+from .finder import CardQuery, find, matches_any
 from .text import normalize
 
 MIN_CARDS = 5  # Words on fewer cards than this are jokes or one-off abilities.
@@ -85,11 +86,11 @@ SORT_NAMES = {"price_high": "most expensive first", "price_low": "cheapest first
 JOINERS = {"and", "or", "y", "o", "u", "e"}
 STOP = JOINERS | set("""
 a an the of in on at to for from with that which who whose what where are is be been was it its they them
-this these those there i me my mine we you your do does did have has had having got own owned can could
+this these those there i me my mine we you your do does did have has had having got own owned may can could
 would like want need give show find get see look looking search tell list let please some any all every each
 only just also but how many much there card cards one ones edition editions set sets expansion color colors
 colour colours colored type types kind mana cost costs costing price prices value worth named called name
-name text thing things stuff says say saying legal format rarity ability abilities effect effects as by if than more less same
+name text thing things stuff collection says say saying legal format rarity ability abilities effect effects as by if than more less same
 el la los las lo un una unos unas de del al en con sin que cual cuales quien es son sea sean ser esta estan
 hay me mi mis tu tus su sus yo se tengo tienes tiene tienen tengan tenga tener quiero necesito dame da
 muestra muestrame ensename busca buscame encuentra ver por para favor todo toda todos todas algun alguna
@@ -164,6 +165,10 @@ class Vocabulary:
         return (word in STOP or word in FORMATS or word in self.keywords or word in KEYWORD_WORDS
                 or any(f in COLORS for f in _forms(word)) or self.type(word) is not None
                 or any(re.fullmatch(p, word) for _, p in RARITIES))
+
+    def spellings(self) -> list[str]:
+        singular = [*self.types, *self.keywords, *SPANISH_TYPES, *KEYWORD_WORDS, *COLORS, *FORMATS]
+        return singular + [f"{word}s" for word in singular] + ["uncommon", "common", "mythic", "rare"]
 
     def sets_with(self, phrase: str) -> list[str]:
         return [code for code, name in self.sets if f" {phrase} " in f" {name} "]
@@ -519,7 +524,7 @@ class Reader:
     def _look_up(self, phrase: str) -> bool:
         for form in _forms(phrase):
             probe = CardQuery(scope="all_cards", words=[form])
-            if len(form) > 2 and find(self.conn, probe)["total"]:
+            if len(form) > 2 and matches_any(self.conn, probe):
                 self.query.words.append(form)
                 self.labels.append(f'"{form}"')
                 return True
@@ -533,6 +538,13 @@ def _count(number: int, word: str) -> str:
 
 def answer(conn: sqlite3.Connection, question: str) -> dict:
     reader = Reader(conn, question)
+    if reader.ignored:  # Perhaps a typing mistake: 'vigilence', 'creaturs'.
+        known = reader.words.spellings()
+        fixes = {w: close[0] for w in reader.ignored if (close := get_close_matches(w, known, 1, 0.8))}
+        if fixes:
+            corrected = " ".join(fixes.get(normalize(w), w) for w in question.split())
+            reader = Reader(conn, corrected)
+            reader.notes += [f"I read {wrong} as {right}." for wrong, right in fixes.items()]
     query, notes = reader.query, reader.notes
     if reader.ignored:
         notes.append("I did not understand: " + ", ".join(reader.ignored) + ".")
@@ -551,6 +563,13 @@ def answer(conn: sqlite3.Connection, question: str) -> dict:
     if result["total"]:
         found = _count(result["copies"], "card") if query.scope == "collection" else _count(result["total"], "card")
         text = f"{found} found. I searched for: {wanted}."
+        asked = normalize(question)
+        about = f" I searched for: {wanted}." if reader.labels else ""
+        if re.search(r"\b(?:how much|total value|what is my collection worth|cuanto (?:vale|valen|cuesta|cuestan))\b", asked):
+            text = f"{found} worth {result['eur']:,.2f} euros in total.{about}"
+        elif re.search(r"\b(?:how ma?n?y|number of|cuant[oa]s)\b", asked):
+            different = f", {result['different']:,} different" if result["copies"] > result["different"] else ""
+            text = f"You have {found}{different}.{about}" if query.scope == "collection" else f"There are {found}.{about}"
     else:
         text, groups = f"No cards found. I searched for: {wanted}.", []
         # Location, finish and language only mean something for cards that are owned.

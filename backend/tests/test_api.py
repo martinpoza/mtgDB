@@ -51,6 +51,17 @@ def add(client, **body):
     return response.json()
 
 
+def test_foil_only_cards_sort_by_their_own_price(client):
+    conn = db.connect()
+    catalog.import_cards(conn, CARDS + [card("shiny", "Shiny", "neo", "9", foil="70.00", finishes=["foil"])])
+    conn.close()
+    add(client, card_id="aether")
+    add(client, card_id="shiny", finish="foil")
+    page = client.get("/api/collection", params={"sort": "price"}).json()
+    assert [i["card_id"] for i in page["items"]] == ["shiny", "aether"]
+    assert page["featured"]["card_id"] == "shiny"
+
+
 def test_finds_cards_by_english_and_spanish_name(client):
     assert names(client, "lightning") == ["Lightning Bolt"]
     assert names(client, "relampago") == ["Lightning Bolt"]

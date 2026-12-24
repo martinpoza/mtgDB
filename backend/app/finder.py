@@ -116,6 +116,12 @@ def _conditions(query: CardQuery, price: str) -> tuple[list[str], list]:
     return where, args
 
 
+def matches_any(conn: sqlite3.Connection, query: CardQuery) -> bool:
+    """Whether any card at all matches. Much faster than `find`."""
+    where, args = _conditions(query, "c.eur")
+    return conn.execute(f"SELECT 1 FROM cards c WHERE {' AND '.join(where)} LIMIT 1", args).fetchone() is not None
+
+
 SORTS = {
     "name": "name COLLATE NOCASE",
     "price_high": "eur IS NULL, eur DESC, name",
@@ -159,7 +165,7 @@ def find(conn: sqlite3.Connection, query: CardQuery) -> dict:
             WHERE n = 1"""
         copies = "1"
     totals = conn.execute(
-        f"SELECT COUNT(*) AS total, COALESCE(SUM({copies}), 0) AS copies, "
+        f"SELECT COUNT(*) AS total, COUNT(DISTINCT oracle_id) AS different, COALESCE(SUM({copies}), 0) AS copies, "
         f"COALESCE(SUM({copies} * eur), 0) AS eur FROM ({matches})", args).fetchone()
     items = conn.execute(
         f"SELECT * FROM ({matches}) ORDER BY {SORTS[query.sort]} LIMIT {MAX_ITEMS}", args).fetchall()
