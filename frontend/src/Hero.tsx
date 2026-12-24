@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
-import { artOf, money, type Currency, type DayValue, type Entry, type Page, type Stats } from './api'
+import { useEffect, useRef } from 'react'
+import { largeOf, markLoaded, money, type Currency, type DayValue, type Entry, type Page, type Stats } from './api'
 
-/** Collection value over the art of the most valuable card in view. */
+/** Collection value next to the most valuable card in view. */
 export function Hero({ page, stats, history, filtered, currency, onOpen, onClear }: {
   page: Page | null
   stats: Stats | null
@@ -12,28 +12,26 @@ export function Hero({ page, stats, history, filtered, currency, onOpen, onClear
   onClear: () => void
 }) {
   const card = page?.featured ?? null
-  const art = card?.image ? artOf(card.image) : null
-  const [layers, setLayers] = useState<string[]>([])
+  const section = useRef<HTMLElement>(null)
 
-  // Load the next illustration first, then fade it in over the current one.
+  // The card leans towards the mouse, wherever it is on the page.
   useEffect(() => {
-    if (!art) return setLayers([])
-    let current = true
-    const image = new Image()
-    image.onload = () => current && setLayers((old) => [...old.filter((l) => l !== art).slice(-1), art])
-    image.src = art
-    return () => { current = false }
-  }, [art])
+    const still = matchMedia('(prefers-reduced-motion: reduce)')
+    const move = (event: PointerEvent) => {
+      if (still.matches || event.pointerType === 'touch') return
+      section.current?.style.setProperty('--lean-x', String((event.clientX / innerWidth) * 2 - 1))
+      section.current?.style.setProperty('--lean-y', String((event.clientY / innerHeight) * 2 - 1))
+    }
+    addEventListener('pointermove', move, { passive: true })
+    return () => removeEventListener('pointermove', move)
+  }, [])
 
   const first = history[0]
   const change = first && stats ? stats[currency] - first[currency] : 0
   const cards = (filtered ? page?.cards : stats?.cards) ?? 0
 
   return (
-    <section className="hero">
-      <div className="hero-art" aria-hidden="true">
-        {layers.map((src) => <img key={src} src={src} alt="" />)}
-      </div>
+    <section className="hero" ref={section}>
       <div className="hero-text">
         <h1>{filtered ? 'Matching cards' : 'Your collection'}</h1>
         <p className="value">{money((filtered ? page : stats)?.[currency] ?? 0, currency)}</p>
@@ -47,10 +45,19 @@ export function Hero({ page, stats, history, filtered, currency, onOpen, onClear
           {filtered && <button className="quiet" onClick={onClear}>Clear filters</button>}
         </p>
       </div>
-      {card && (
+      {card?.image && (
         <button className="hero-card" onClick={() => onOpen(card)}>
-          {(card.lang === 'es' && card.name_es) || card.name}
-          <small>{money(card[currency], currency)}{card.artist && `. Art by ${card.artist}, © Wizards of the Coast`}</small>
+          <span className="stage">
+            <span key={card.id} className={`slab ${card.finish !== 'nonfoil' ? 'foil' : ''}`}>
+              <img src={largeOf(card.image)} alt="" onLoad={markLoaded} />
+            </span>
+          </span>
+          <span className="caption">
+            <strong>{(card.lang === 'es' && card.name_es) || card.name}</strong>
+            <span className="price">{money(card[currency], currency)}</span>
+            <small>{filtered ? 'The most valuable match'
+              : stats?.unconfirmed ? 'Most valuable with a confirmed edition' : 'Your most valuable card'}</small>
+          </span>
         </button>
       )}
     </section>

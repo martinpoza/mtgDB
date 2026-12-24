@@ -5,9 +5,9 @@ import {
   type CatalogCard, type Currency, type DayValue, type Entry, type Finish, type Page,
   type Stats, type Status,
 } from './api'
-import { Backdrop } from './Backdrop'
 import { Ask } from './Ask'
 import { EditDialog } from './EditDialog'
+import { Galaxy } from './Galaxy'
 import { Hero } from './Hero'
 import { ManaFilter } from './ManaFilter'
 
@@ -103,7 +103,7 @@ export function App() {
 
   return (
     <div className={asking ? 'app with-panel' : 'app'} onPointerMove={shine}>
-      <Backdrop colors={mood || page?.featured?.colors || ''} />
+      <Galaxy counts={stats?.colors} focus={mood} panel={asking} />
       <header className="top">
         <strong className="logo">mtgDB</strong>
         <input type="search" aria-label="Search your collection" placeholder="Search your cards by name, type or note"

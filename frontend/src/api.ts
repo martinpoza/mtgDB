@@ -144,8 +144,8 @@ export const markLoaded = (event: { currentTarget: HTMLImageElement }) => {
   event.currentTarget.parentElement!.dataset.loaded = ''
 }
 
-/** Illustration only, without the card frame. */
-export const artOf = (image: string) => image.replace('/normal/', '/art_crop/')
+/** The sharpest version of a card image. */
+export const largeOf = (image: string) => image.replace('/normal/', '/large/')
 
 export async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   let response: Response
@@ -159,6 +159,10 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
     throw new Error('The mtgDB server is not responding. Check that it is still running.')
   }
   if (!response.ok) {
+    // The page is newer than the server that is still running behind it.
+    if (response.status === 405) {
+      throw new ApiError(405, 'mtgDB was updated while it was open. Run start.bat again to finish the update.')
+    }
     const detail = (await response.json().catch(() => null))?.detail
     throw new ApiError(response.status,
       typeof detail === 'string' ? detail : `The server returned error ${response.status}`)
