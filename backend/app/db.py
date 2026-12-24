@@ -31,7 +31,13 @@ CREATE TABLE IF NOT EXISTS cards (
     image_es         TEXT,
     scryfall_uri     TEXT NOT NULL,
     eur REAL, eur_foil REAL, eur_etched REAL,
-    usd REAL, usd_foil REAL, usd_etched REAL
+    usd REAL, usd_foil REAL, usd_etched REAL,
+    oracle_text TEXT NOT NULL DEFAULT '',   -- English rules text of every face
+    keywords    TEXT NOT NULL DEFAULT '',   -- e.g. ',Flying,Vigilance,'
+    formats     TEXT NOT NULL DEFAULT '',   -- where it is legal: ',modern,commander,'
+    power       TEXT NOT NULL DEFAULT '',   -- text, because it can be '*'
+    toughness   TEXT NOT NULL DEFAULT '',
+    artist      TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS cards_oracle ON cards(oracle_id);
 CREATE INDEX IF NOT EXISTS cards_set ON cards(set_code, collector_number);
@@ -69,6 +75,10 @@ CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
 
+# Columns added after the first release, for databases created before them.
+NEW_CARD_COLUMNS = ("oracle_text", "keywords", "formats", "power", "toughness", "artist")
+
+
 def connect() -> sqlite3.Connection:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(DATA_DIR / "mtgdb.db", timeout=30, check_same_thread=False)
@@ -81,6 +91,14 @@ def connect() -> sqlite3.Connection:
 def init() -> None:
     conn = connect()
     conn.executescript(SCHEMA)
+    existing = {row["name"] for row in conn.execute("PRAGMA table_info(cards)")}
+    missing = [c for c in NEW_CARD_COLUMNS if c not in existing]
+    if missing:
+        with conn:
+            for column in missing:
+                conn.execute(f"ALTER TABLE cards ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
+            # Forces a refresh on start, which fills the new columns.
+            conn.execute("DELETE FROM meta WHERE key = 'prices_updated_at'")
     conn.close()
 
 

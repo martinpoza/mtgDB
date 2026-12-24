@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import {
-  api, CONDITIONS, FINISHES, LANGS, money, printingPrice,
+  api, CONDITIONS, FINISHES, LANGS, markLoaded, money, printingPrice,
   type Currency, type Finish, type Lang, type Printing,
 } from './api'
 
@@ -20,10 +20,11 @@ interface Props {
   onChange: (draft: Draft) => void
   currency: Currency
   locations: string[]
+  image: string | null // shown until an edition is chosen
 }
 
 /** Fields shared by the add and edit dialogs. */
-export function CardForm({ oracleId, draft, onChange, currency, locations }: Props) {
+export function CardForm({ oracleId, draft, onChange, currency, locations, image }: Props) {
   const [printings, setPrintings] = useState<Printing[]>([])
   const [filter, setFilter] = useState('')
   const [error, setError] = useState('')
@@ -57,8 +58,14 @@ export function CardForm({ oracleId, draft, onChange, currency, locations }: Pro
     })
   }
 
+  const picture = chosen ? (draft.lang === 'es' && chosen.image_es) || chosen.image : image
+
   return (
-    <>
+    <div className="card-form">
+      <div className={`preview ${finish !== 'nonfoil' ? 'foil' : ''}`}>
+        {picture && <img key={picture} src={picture} alt="" onLoad={markLoaded} />}
+      </div>
+      <div className="card-form-fields">
       <div className="fields">
         <label>Quantity
           <input type="number" min={1} max={9999} required value={draft.quantity || ''}
@@ -123,6 +130,7 @@ export function CardForm({ oracleId, draft, onChange, currency, locations }: Pro
           ))}
         </div>
       </fieldset>
-    </>
+      </div>
+    </div>
   )
 }

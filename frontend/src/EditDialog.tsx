@@ -49,7 +49,7 @@ export function EditDialog({ entry, currency, locations, onSaved, onClose }: {
           <a href={entry.scryfall_uri} target="_blank" rel="noreferrer">View on Scryfall</a>
         </p>
         <CardForm oracleId={entry.oracle_id} draft={draft} onChange={setDraft}
-          currency={currency} locations={locations} />
+          currency={currency} locations={locations} image={entry.image} />
         {error && <p className="error" role="alert">{error}</p>}
         <footer>
           {removing ? (

@@ -16,7 +16,7 @@ ENTRY = f"""
 SELECT e.id, e.card_id, e.quantity, e.finish, e.condition, e.lang, e.location,
        e.confirmed, e.notes, e.added_at,
        c.oracle_id, c.name, c.name_es, c.set_code, c.set_name, c.collector_number,
-       c.rarity, c.type_line, c.mana_cost, c.colors, c.finishes, c.scryfall_uri,
+       c.rarity, c.type_line, c.mana_cost, c.colors, c.finishes, c.scryfall_uri, c.artist,
        CASE WHEN e.lang = 'es' THEN COALESCE(c.image_es, c.image) ELSE c.image END AS image,
        {unit_price('eur')} AS eur, {unit_price('usd')} AS usd
 FROM collection e JOIN cards c ON c.id = e.card_id
@@ -34,7 +34,7 @@ SORTS = {
 IDENTITY = ("card_id", "finish", "condition", "lang", "location", "confirmed")
 
 
-def _like(text: str) -> str:
+def like(text: str) -> str:
     escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     return f"%{escaped}%"
 
@@ -48,7 +48,7 @@ def search(conn, q="", color="", rarity="", set_code="", location=None,
             " OR c.type_line LIKE ? ESCAPE '\\' OR e.notes LIKE ? ESCAPE '\\')"
         )
         # Punctuation alone normalizes to '', which must not match every name.
-        args += [_like(normalize(q) or q), _like(q.strip()), _like(q.strip())]
+        args += [like(normalize(q) or q), like(q.strip()), like(q.strip())]
     if color == "C":
         where.append("c.colors = ''")
     elif color == "M":
@@ -77,7 +77,16 @@ def search(conn, q="", color="", rarity="", set_code="", location=None,
     items = conn.execute(
         f"{ENTRY} {condition} ORDER BY {SORTS[sort]} LIMIT ? OFFSET ?", [*args, limit, offset]
     ).fetchall()
-    return {**dict(totals), "items": [dict(i) for i in items]}
+    featured = None
+    if offset == 0:  # The most valuable match illustrates the page.
+        featured = conn.execute(
+            f"{ENTRY} {condition} ORDER BY e.confirmed DESC, eur IS NULL, eur DESC LIMIT 1", args
+        ).fetchone()
+    return {
+        **dict(totals),
+        "items": [dict(i) for i in items],
+        "featured": dict(featured) if featured else None,
+    }
 
 
 def get(conn: sqlite3.Connection, entry_id: int) -> dict | None:
@@ -148,11 +157,19 @@ def stats(conn: sqlite3.Connection) -> dict:
         "SELECT c.set_code AS code, MAX(c.set_name) AS name, SUM(e.quantity) AS cards "
         "FROM collection e JOIN cards c ON c.id = e.card_id GROUP BY c.set_code ORDER BY name"
     ).fetchall()
+    colors = conn.execute(
+        "SELECT " + ", ".join(
+            f"COALESCE(SUM(e.quantity * (instr(c.colors, '{c}') > 0)), 0) AS {c}" for c in "WUBRG"
+        ) + ", COALESCE(SUM(e.quantity * (c.colors = '')), 0) AS C, "
+        "COALESCE(SUM(e.quantity * (length(c.colors) > 1)), 0) AS M "
+        "FROM collection e JOIN cards c ON c.id = e.card_id"
+    ).fetchone()
     locations = conn.execute(
         "SELECT DISTINCT location FROM collection WHERE location != '' ORDER BY location"
     ).fetchall()
     return {
         **dict(totals),
+        "colors": dict(colors),
         "sets": [dict(s) for s in sets],
         "locations": [r["location"] for r in locations],
     }

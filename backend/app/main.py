@@ -8,7 +8,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import catalog, collection, db
+from . import ask, catalog, collection, db
 from .text import normalize
 
 Conn = Annotated[db.sqlite3.Connection, Depends(db.get_conn)]
@@ -227,6 +227,15 @@ def edit_entry(conn: Conn, entry_id: int, body: EntryChanges):
 def delete_entry(conn: Conn, entry_id: int):
     if not conn.execute("DELETE FROM collection WHERE id = ?", (entry_id,)).rowcount:
         raise HTTPException(404, "Entry not found")
+
+
+class Question(BaseModel):
+    question: str = Field(min_length=1, max_length=500)
+
+
+@app.post("/api/ask")
+def ask_for_cards(conn: Conn, body: Question):
+    return ask.answer(conn, body.question)
 
 
 # The built interface, when it exists. During development Vite serves it instead.

@@ -58,6 +58,11 @@ def _printed_name(card: dict) -> str | None:
     return None
 
 
+def _csv(values: Iterable[str]) -> str:
+    """',a,b,' so that a single value can be matched as ',a,'."""
+    return "".join(f",{v}" for v in values) + "," if values else ""
+
+
 def _row(card: dict) -> dict:
     face = card.get("card_faces", [{}])[0]
     colors = card.get("colors", face.get("colors", []))
@@ -82,6 +87,14 @@ def _row(card: dict) -> dict:
         "finishes": ",".join(card["finishes"]),
         "image": _image(card),
         "scryfall_uri": card["scryfall_uri"].split("?")[0],
+        "oracle_text": card.get("oracle_text")
+        or "\n//\n".join(f.get("oracle_text", "") for f in card.get("card_faces", [])),
+        "keywords": _csv(card.get("keywords", [])),
+        "formats": _csv([f for f, s in card.get("legalities", {}).items()
+                         if s in ("legal", "restricted")]),
+        "power": card.get("power") or face.get("power", ""),
+        "toughness": card.get("toughness") or face.get("toughness", ""),
+        "artist": card.get("artist") or face.get("artist", ""),
     }
     for key in PRICES:
         row[key] = float(prices[key]) if prices.get(key) else None

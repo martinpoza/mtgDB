@@ -8,6 +8,7 @@ Catalog for a Magic: The Gathering collection. It runs on your own PC and uses c
 - Records quantity, edition, finish, condition, language, location and notes.
 - Lets you add a card by name only and settle its exact edition later.
 - Shows prices in EUR (Cardmarket) and USD (TCGplayer), refreshed daily, and the total value.
+- Finds cards from a description in English or Spanish: "blue uncommon sorceries that cost less than 3". This is free and runs on your PC.
 - Exports the whole collection to CSV.
 
 ## Start it
@@ -19,6 +20,19 @@ You need Python 3.12 or newer and Node.js 22 or newer. Double-click `start.bat`,
 ```
 
 It opens http://localhost:8000. The first start downloads about 220 MB of card data, which takes a few minutes.
+
+## Ask for cards
+
+Press **Ask for cards** and describe what you want. You can combine:
+
+- type, color, rarity, mana cost, power and toughness: "green creatures with power 4 or more"
+- abilities and effects: "creatures with vigilance", "sorceries that draw cards", "creatures without flying"
+- edition, year and format: "cards from the Warhammer edition", "elves from 2019", "removal legal in modern"
+- price, finish and location: "foils worth more than 20 euros", "goblins in the red box"
+
+It looks in your collection first. Add "that exist" to search every Magic card, or "I don't have" for the ones you are missing. The answer always says what it searched for and which words it did not understand.
+
+It works with word lists, not AI, so it does not follow a conversation and an unusual sentence can confuse it. To teach it a word, edit the lists at the top of `backend/app/ask.py`.
 
 ## Your data
 
@@ -54,6 +68,8 @@ The API is documented at http://localhost:8000/docs while the backend is running
 | --- | --- |
 | `backend/app/catalog.py` | Scryfall download and import |
 | `backend/app/collection.py` | Collection queries |
+| `backend/app/finder.py` | Card search by any combination of filters |
+| `backend/app/ask.py` | Turns a question into filters |
 | `backend/app/main.py` | API |
 | `backend/app/db.py` | Database tables |
 | `frontend/src/` | React interface |
@@ -62,6 +78,7 @@ The API is documented at http://localhost:8000/docs while the backend is running
 
 - [x] Card database and collection API
 - [x] Search, add and edit interface
+- [x] Find cards by description
 - [ ] Add many cards at once from a pasted list or CSV
 - [ ] Scan cards with a webcam or phone camera
 

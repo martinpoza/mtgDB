@@ -7,17 +7,18 @@ const EMPTY: Draft = {
   card_id: null, quantity: 1, finish: 'nonfoil', condition: 'NM', lang: 'en', location: '', notes: '',
 }
 
-export function AddDialog({ currency, locations, onAdded, onClose }: {
+export function AddDialog({ currency, locations, initial, onAdded, onClose }: {
   currency: Currency
   locations: string[]
+  initial?: { card: NameMatch; draft: Partial<Draft> }
   onAdded: () => void
   onClose: () => void
 }) {
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = useState(initial?.card.name ?? '')
   const [matches, setMatches] = useState<NameMatch[] | null>(null)
   const [active, setActive] = useState(0)
-  const [card, setCard] = useState<NameMatch | null>(null)
-  const [draft, setDraft] = useState(EMPTY)
+  const [card, setCard] = useState<NameMatch | null>(initial?.card ?? null)
+  const [draft, setDraft] = useState<Draft>({ ...EMPTY, ...initial?.draft })
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
@@ -112,7 +113,7 @@ export function AddDialog({ currency, locations, onAdded, onClose }: {
         {card && (
           <>
             <CardForm oracleId={card.oracle_id} draft={draft} onChange={setDraft}
-              currency={currency} locations={locations} />
+              currency={currency} locations={locations} image={card.image} />
             <footer><button className="primary" disabled={saving}>Add to collection</button></footer>
           </>
         )}

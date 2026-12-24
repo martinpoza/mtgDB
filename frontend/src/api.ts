@@ -20,6 +20,9 @@ export interface Entry {
   collector_number: string
   rarity: string
   type_line: string
+  mana_cost: string
+  colors: string
+  artist: string
   scryfall_uri: string
   image: string | null
   eur: number | null
@@ -60,6 +63,37 @@ export interface Page {
   eur: number
   usd: number
   items: Entry[]
+  featured: Entry | null
+}
+
+/** A card found among all of Magic, owned or not. */
+export interface CatalogCard {
+  card_id: string
+  oracle_id: string
+  name: string
+  type_line: string
+  set_name: string
+  finishes: string
+  image: string | null
+  eur: number | null
+  usd: number | null
+  owned: number
+}
+
+export type ResultGroup = { title: string; total: number; copies: number } & (
+  | { scope: 'collection'; items: Entry[] }
+  | { scope: 'all_cards'; items: CatalogCard[] }
+)
+
+export interface Answer {
+  text: string
+  groups: ResultGroup[]
+}
+
+export interface DayValue {
+  day: string
+  eur: number
+  usd: number
 }
 
 export interface Stats {
@@ -68,6 +102,7 @@ export interface Stats {
   eur: number
   usd: number
   unconfirmed: number
+  colors: Record<string, number>
   sets: { code: string; name: string; cards: number }[]
   locations: string[]
 }
@@ -96,6 +131,22 @@ export const FINISHES: Record<Finish, string> = {
 }
 export const LANGS: Record<Lang, string> = { en: 'English', es: 'Spanish' }
 
+export class ApiError extends Error {
+  status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
+/** Foil shine waits for the image, or it would light up an empty frame. */
+export const markLoaded = (event: { currentTarget: HTMLImageElement }) => {
+  event.currentTarget.parentElement!.dataset.loaded = ''
+}
+
+/** Illustration only, without the card frame. */
+export const artOf = (image: string) => image.replace('/normal/', '/art_crop/')
+
 export async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   let response: Response
   try {
@@ -109,7 +160,8 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
   }
   if (!response.ok) {
     const detail = (await response.json().catch(() => null))?.detail
-    throw new Error(typeof detail === 'string' ? detail : `The server returned error ${response.status}`)
+    throw new ApiError(response.status,
+      typeof detail === 'string' ? detail : `The server returned error ${response.status}`)
   }
   return response.status === 204 ? (undefined as T) : response.json()
 }
