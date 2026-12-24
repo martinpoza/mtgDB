@@ -11,6 +11,8 @@ export interface Entry {
   condition: string
   lang: Lang
   location: string
+  deck_id: number | null
+  deck: string | null
   confirmed: number
   notes: string
   name: string
@@ -57,6 +59,20 @@ export interface NameMatch {
   image: string | null
 }
 
+/** How many of the matching cards are in a deck. Without a name: in none. */
+export interface Place {
+  name: string | null
+  cards: number
+}
+
+export interface Deck {
+  id: number
+  name: string
+  cards: number
+  eur: number
+  usd: number
+}
+
 export interface Page {
   entries: number
   cards: number
@@ -64,6 +80,7 @@ export interface Page {
   usd: number
   items: Entry[]
   featured: Entry | null
+  places: Place[]
 }
 
 /** A card found among all of Magic, owned or not. */
@@ -105,6 +122,7 @@ export interface Stats {
   colors: Record<string, number>
   sets: { code: string; name: string; cards: number }[]
   locations: string[]
+  decks: Deck[]
 }
 
 export interface Status {

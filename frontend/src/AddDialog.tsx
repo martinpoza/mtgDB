@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { api, type Currency, type Entry, type NameMatch } from './api'
+import { api, type Currency, type Deck, type Entry, type NameMatch } from './api'
 import { CardForm, type Draft } from './CardForm'
 import { Dialog } from './Dialog'
 
 const EMPTY: Draft = {
-  card_id: null, quantity: 1, finish: 'nonfoil', condition: 'NM', lang: 'en', location: '', notes: '',
+  card_id: null, quantity: 1, finish: 'nonfoil', condition: 'NM', lang: 'en', location: '', deck: '', notes: '',
 }
 
-export function AddDialog({ currency, locations, initial, onAdded, onClose }: {
+export function AddDialog({ currency, locations, decks, initial, onAdded, onClose }: {
   currency: Currency
   locations: string[]
+  decks: Deck[]
   initial?: { card: NameMatch; draft: Partial<Draft> }
   onAdded: () => void
   onClose: () => void
@@ -59,9 +60,10 @@ export function AddDialog({ currency, locations, initial, onAdded, onClose }: {
         // Regular is just the default here: leave it out so foil-only cards still work.
         card_id ? { ...rest, card_id, finish }
           : { ...rest, oracle_id: card.oracle_id, finish: finish === 'nonfoil' ? null : finish })
-      setMessage(`Added ${draft.quantity} × ${added.name}. You now have ${added.quantity} of these.`)
-      // Condition and location stay, since cards are usually added box by box.
-      setDraft({ ...EMPTY, condition: draft.condition, location: draft.location })
+      setMessage(`Added ${draft.quantity} × ${added.name}${added.deck ? ` to ${added.deck}` : ''}. `
+        + `You now have ${added.quantity} of these${added.deck ? ' there' : ''}.`)
+      // These stay, since cards are usually added box by box or deck by deck.
+      setDraft({ ...EMPTY, condition: draft.condition, location: draft.location, deck: added.deck ?? '' })
       setCard(null)
       setQuery('')
       search.current?.focus()
@@ -113,7 +115,7 @@ export function AddDialog({ currency, locations, initial, onAdded, onClose }: {
         {card && (
           <>
             <CardForm oracleId={card.oracle_id} draft={draft} onChange={setDraft}
-              currency={currency} locations={locations} image={card.image} />
+              currency={currency} locations={locations} decks={decks} image={card.image} />
             <footer><button className="primary" disabled={saving}>Add to collection</button></footer>
           </>
         )}

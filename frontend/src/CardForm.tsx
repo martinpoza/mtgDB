@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import {
   api, CONDITIONS, FINISHES, LANGS, markLoaded, money, printingPrice,
-  type Currency, type Finish, type Lang, type Printing,
+  type Currency, type Deck, type Entry, type Finish, type Lang, type Printing,
 } from './api'
 
 export interface Draft {
@@ -11,6 +11,8 @@ export interface Draft {
   condition: string
   lang: Lang
   location: string
+  deck: string // '' is no deck; a new name creates it
+  deck_copies?: number // how many change deck, when not all of them
   notes: string
 }
 
@@ -20,14 +22,17 @@ interface Props {
   onChange: (draft: Draft) => void
   currency: Currency
   locations: string[]
+  decks: Deck[]
+  entry?: Entry // the entry being edited
   image: string | null // shown until an edition is chosen
 }
 
 /** Fields shared by the add and edit dialogs. */
-export function CardForm({ oracleId, draft, onChange, currency, locations, image }: Props) {
+export function CardForm({ oracleId, draft, onChange, currency, locations, decks, entry, image }: Props) {
   const [printings, setPrintings] = useState<Printing[]>([])
   const [filter, setFilter] = useState('')
   const [error, setError] = useState('')
+  const [naming, setNaming] = useState(() => !!draft.deck && !decks.some((d) => d.name === draft.deck))
 
   useEffect(() => {
     let current = true
@@ -91,8 +96,32 @@ export function CardForm({ oracleId, draft, onChange, currency, locations, image
             {Object.entries(CONDITIONS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
         </label>
+        <label className="wide">{entry ? 'Deck' : 'Does it belong to a deck?'}
+          <select value={naming ? 'new' : draft.deck && `deck:${draft.deck}`}
+            onChange={(e) => {
+              setNaming(e.target.value === 'new')
+              set({ deck: e.target.value.startsWith('deck:') ? e.target.value.slice(5) : '', deck_copies: undefined })
+            }}>
+            <option value="">{entry ? 'Not in a deck' : 'No, it is not in a deck'}</option>
+            {decks.map((d) => <option key={d.id} value={`deck:${d.name}`}>{d.name}</option>)}
+            <option value="new">Create a new deck…</option>
+          </select>
+        </label>
+        {naming && (
+          <label className="wide">Name of the new deck
+            <input autoFocus required maxLength={100} pattern=".*\S.*" title="Write a name" value={draft.deck}
+              onChange={(e) => set({ deck: e.target.value })} />
+          </label>
+        )}
+        {entry && draft.quantity > 1 && draft.deck.trim() !== (entry.deck ?? '') && (
+          <label className="wide">{draft.deck || naming ? 'Copies that go in it' : 'Copies to take out'}
+            <input type="number" min={1} max={draft.quantity} required
+              value={draft.deck_copies === undefined ? draft.quantity : draft.deck_copies || ''}
+              onChange={(e) => set({ deck_copies: e.target.valueAsNumber || 0 })} />
+          </label>
+        )}
         <label className="wide">Location
-          <input list="locations" maxLength={100} placeholder="Box, binder or deck" value={draft.location}
+          <input list="locations" maxLength={100} placeholder="Box or binder" value={draft.location}
             onChange={(e) => set({ location: e.target.value })} />
           <datalist id="locations">{locations.map((l) => <option key={l} value={l} />)}</datalist>
         </label>

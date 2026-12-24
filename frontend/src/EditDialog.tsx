@@ -1,12 +1,13 @@
 import { useState, type FormEvent } from 'react'
-import { api, type Currency, type Entry } from './api'
+import { api, type Currency, type Deck, type Entry } from './api'
 import { CardForm, type Draft } from './CardForm'
 import { Dialog } from './Dialog'
 
-export function EditDialog({ entry, currency, locations, onSaved, onClose }: {
+export function EditDialog({ entry, currency, locations, decks, onSaved, onClose }: {
   entry: Entry
   currency: Currency
   locations: string[]
+  decks: Deck[]
   onSaved: () => void
   onClose: () => void
 }) {
@@ -17,6 +18,7 @@ export function EditDialog({ entry, currency, locations, onSaved, onClose }: {
     condition: entry.condition,
     lang: entry.lang,
     location: entry.location,
+    deck: entry.deck ?? '',
     notes: entry.notes,
   })
   const [error, setError] = useState('')
@@ -49,7 +51,7 @@ export function EditDialog({ entry, currency, locations, onSaved, onClose }: {
           <a href={entry.scryfall_uri} target="_blank" rel="noreferrer">View on Scryfall</a>
         </p>
         <CardForm oracleId={entry.oracle_id} draft={draft} onChange={setDraft}
-          currency={currency} locations={locations} image={entry.image} />
+          currency={currency} locations={locations} decks={decks} entry={entry} image={entry.image} />
         {error && <p className="error" role="alert">{error}</p>}
         <footer>
           {removing ? (

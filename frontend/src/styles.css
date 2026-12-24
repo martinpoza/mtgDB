@@ -76,7 +76,7 @@ input[type='radio'] { min-height: 0; width: 1.05rem; height: 1.05rem; margin: 0;
 main { padding-inline: var(--gutter); transition: margin-right 0.25s ease-out; }
 
 .hero { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); align-items: center; gap: 2rem 3rem; min-height: min(calc(100svh - 5rem), 54rem); padding-block: 1.5rem 3.5rem; perspective: 1400px; }
-.hero-text { text-shadow: 0 0 1.5rem #000, 0 0 0.4rem #000; }
+.hero-text, .decks, .filters { text-shadow: 0 0 1.5rem #000, 0 0 0.4rem #000; }
 .hero h1 { font-size: 1.25rem; font-weight: 300; color: var(--soft); }
 .hero .value { margin: 0.15rem 0 0.6rem -0.04em; font: 400 clamp(3.25rem, 8vw, 7.75rem)/1.08 var(--display); font-variation-settings: 'opsz' 26; letter-spacing: 0; white-space: nowrap; }
 .hero-text p:last-child { font-size: 1.25rem; font-weight: 300; color: var(--soft); }
@@ -101,6 +101,20 @@ main { padding-inline: var(--gutter); transition: margin-right 0.25s ease-out; }
 
 .notice { margin-bottom: 1.5rem; padding: 0.9rem 1.1rem; border: 1px solid var(--line); background: var(--surface); }
 .notice progress { display: block; width: 100%; margin-top: 0.5rem; accent-color: var(--gold); }
+
+.places { display: block; font-size: 1.0625rem; line-height: 1.5; color: var(--ink); }
+.places + .quiet { padding-left: 0; }
+
+.decks { padding-block: 1.5rem 1.75rem; border-top: 1px solid var(--line); }
+.decks h2 { margin-bottom: 0.75rem; font: 400 1.6rem/1.2 var(--display); }
+.decks ul { display: flex; flex-wrap: wrap; gap: 0.5rem 2.25rem; }
+.decks li button { padding: 0.35rem 0; text-align: left; border-bottom: 1px solid transparent; }
+.decks li button[aria-pressed='true'] { border-color: var(--gold); }
+.decks strong { display: block; font: 400 1.25rem/1.4 var(--display); }
+.deck-actions, .deck-actions form { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 1rem; }
+.deck-actions { margin-top: 0.75rem; }
+.deck-actions > .quiet:first-child { padding-left: 0; }
+.card .deck-name { color: var(--gold); }
 
 .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.5rem; margin-bottom: 2.75rem; padding-top: 1.5rem; border-top: 1px solid var(--line); }
 .selects { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; margin-right: auto; }

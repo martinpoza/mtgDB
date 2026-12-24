@@ -6,12 +6,13 @@ import {
   type Stats, type Status,
 } from './api'
 import { Ask } from './Ask'
+import { Decks } from './Decks'
 import { EditDialog } from './EditDialog'
 import { Galaxy } from './Galaxy'
 import { Hero } from './Hero'
 import { ManaFilter } from './ManaFilter'
 
-const NO_FILTERS = { q: '', color: '', rarity: '', set_code: '', location: '', unconfirmed: false }
+const NO_FILTERS = { q: '', color: '', rarity: '', set_code: '', location: '', deck: '', unconfirmed: false }
 const PAGE_SIZE = 60
 
 export function App() {
@@ -88,6 +89,8 @@ export function App() {
   const filter = (changes: Partial<typeof NO_FILTERS>) => setFilters({ ...filters, ...changes })
   const filtered = Object.values(filters).some(Boolean)
   const ready = !!status?.printings
+  const decks = stats?.decks ?? []
+  const deck = decks.find((d) => String(d.id) === filters.deck)
 
   const mood = editing ? editing.colors : 'CM'.includes(filters.color) ? '' : filters.color
   const downloading = !!status?.step.startsWith('Download')
@@ -106,7 +109,7 @@ export function App() {
       <Galaxy counts={stats?.colors} focus={mood} panel={asking} />
       <header className="top">
         <strong className="logo">mtgDB</strong>
-        <input type="search" aria-label="Search your collection" placeholder="Search your cards by name, type or note"
+        <input type="search" aria-label="Search your collection" placeholder="Search your cards by name, type, deck or note"
           value={filters.q} onChange={(e) => filter({ q: e.target.value })} />
         <div className="switch" role="group" aria-label="Currency">
           {(['eur', 'usd'] as const).map((c) => (
@@ -119,7 +122,7 @@ export function App() {
       </header>
 
       <main>
-        <Hero page={page} stats={stats} history={history} filtered={filtered} currency={currency}
+        <Hero page={page} stats={stats} history={history} filtered={filtered} deck={deck?.name} currency={currency}
           onOpen={setEditing} onClear={() => setFilters(NO_FILTERS)} />
 
         {status?.running && (
@@ -137,6 +140,11 @@ export function App() {
           </p>
         )}
         {error && <p className="notice error" role="alert">{error}</p>}
+
+        {decks.length > 0 && (
+          <Decks decks={decks} loose={stats!.cards - decks.reduce((sum, d) => sum + d.cards, 0)} currency={currency}
+            value={filters.deck} onChange={(deck) => filter({ deck })} onChanged={reload} />
+        )}
 
         <search className="filters">
           <ManaFilter counts={stats?.colors} value={filters.color} onChange={(color) => filter({ color })} />
@@ -188,6 +196,9 @@ export function App() {
                   </span>
                   <span className="price">{!entry.confirmed && entry[currency] !== null && '~'}{money(entry[currency], currency)}</span>
                 </span>
+                {decks.length > 0 && (
+                  <small className={entry.deck ? 'deck-name' : ''}>{entry.deck ? `In ${entry.deck}` : 'Not in a deck'}</small>
+                )}
                 <small>{[
                   CONDITIONS[entry.condition], entry.finish !== 'nonfoil' && FINISHES[entry.finish], entry.location,
                 ].filter(Boolean).join(', ')}</small>
@@ -210,7 +221,7 @@ export function App() {
       <Ask open={asking} currency={currency} onOpen={setEditing} onAdd={setAdding}
         onClose={() => setAsking(false)} />
 
-      {adding && <AddDialog currency={currency} locations={stats?.locations ?? []}
+      {adding && <AddDialog currency={currency} locations={stats?.locations ?? []} decks={decks}
         initial={adding === true ? undefined : {
           card: { ...adding, matched: adding.name, lang: 'en' },
           draft: {
@@ -220,7 +231,7 @@ export function App() {
         }}
         onAdded={reload} onClose={() => setAdding(null)} />}
       {editing && <EditDialog key={editing.id} entry={editing} currency={currency}
-        locations={stats?.locations ?? []} onClose={() => setEditing(null)}
+        locations={stats?.locations ?? []} decks={decks} onClose={() => setEditing(null)}
         onSaved={() => { setEditing(null); reload() }} />}
     </div>
   )

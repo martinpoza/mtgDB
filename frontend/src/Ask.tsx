@@ -11,7 +11,7 @@ const EXAMPLES = [
   'Give me the cards from the Warhammer edition',
   'Blue uncommon sorceries that cost less than 3 mana',
   'Creatures with vigilance',
-  'Which elves do I have?',
+  'Is Sol Ring in a deck?',
 ]
 const FIRST = 6
 
@@ -31,7 +31,7 @@ function Results({ group, currency, onOpen, onAdd }: {
           <li key={e.id}><button onClick={() => onOpen(e)}>
             {e.image ? <img src={e.image} alt="" loading="lazy" /> : <span className="no-image" />}
             {(e.lang === 'es' && e.name_es) || e.name}
-            <small>{e.quantity > 1 && `${e.quantity} copies, `}{money(e[currency], currency)}</small>
+            <small>{e.quantity > 1 && `${e.quantity} copies, `}{money(e[currency], currency)}{e.deck && `, in ${e.deck}`}</small>
           </button></li>
         )) : group.items.slice(0, shown).map((c) => (
           <li key={c.card_id}><button onClick={() => onAdd(c)}>
