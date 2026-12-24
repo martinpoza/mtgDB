@@ -274,9 +274,9 @@ class Reader:
         any_deck = rf"(?:in|en) (?:(?:a|any|some|my|the|un|una|algun|alguna|ningun|ninguna|mi|mis) )?{word}"
         if self._take(rf"(?:that |which |que )?(?:are |is |do |does )?(?:not|arent|isnt|no|dont|doesnt)"
                       rf"(?: (?:are|is|esta|estan|esten|belong|pertenecen?))?(?: to| a)? (?:{any_deck}|any {word}|a {word})|"
-                      rf"(?:without|sin)(?: a| any| un)? {word}|loose|sueltas?"):
+                      rf"(?:without|sin)(?: a| any| un)? {word}|loose|singles|sueltas?"):
             self.query.deck = 0
-            self.labels.append("not in a deck")
+            self.labels.append("singles")
         # 'Is Sol Ring in a deck?' asks about it; 'red cards in a deck' filters.
         elif not re.match(r"(?:is|are|does|do|which|what|where|esta|estan|en que|que|cual|donde)\b", self.text) \
                 and self._take(any_deck):
@@ -619,6 +619,6 @@ def answer(conn: sqlite3.Connection, question: str) -> dict:
                 groups = [{"title": "All Magic cards", **others}]
     if query.scope == "collection" and any(p["name"] for p in result["places"]):
         text += "\n" + ", ".join(
-            f"{p['cards']:,} in {p['name']}" if p["name"] else f"{p['cards']:,} not in a deck"
+            f"{p['cards']:,} in {p['name']}" if p["name"] else _count(p['cards'], 'single')
             for p in result["places"]) + "."
     return {"text": " ".join([text, *notes]), "groups": groups}

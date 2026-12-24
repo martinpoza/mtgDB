@@ -1,8 +1,10 @@
 import sqlite3
 
 import pytest
+from fastapi.testclient import TestClient
 
 from app import catalog, db
+from app.main import app
 from test_api import CARDS, add, client  # noqa: F401
 
 
@@ -55,14 +57,15 @@ def test_renaming_and_deleting_keep_the_cards(client):  # noqa: F811
 
 
 @pytest.mark.parametrize("question, expected", [
-    ("is lightning bolt in a deck", "1 in Burn, 2 not in a deck."),
-    ("which deck is lightning bolt in", "1 in Burn, 2 not in a deck."),
-    ("en que mazo esta lightning bolt", "1 in Burn, 2 not in a deck."),
-    ("does lightning bolt belong to a deck", "1 in Burn, 2 not in a deck."),
+    ("is lightning bolt in a deck", "1 in Burn, 2 singles."),
+    ("which deck is lightning bolt in", "1 in Burn, 2 singles."),
+    ("en que mazo esta lightning bolt", "1 in Burn, 2 singles."),
+    ("does lightning bolt belong to a deck", "1 in Burn, 2 singles."),
     ("cards in my burn deck", "1 in Burn."),
     ("cartas del mazo burn", "1 in Burn."),
-    ("instants that are not in a deck", "I searched for: not in a deck, Instant."),
-    ("cartas sin mazo", "3 cards found. I searched for: not in a deck."),
+    ("instants that are not in a deck", "I searched for: singles, Instant."),
+    ("cartas sin mazo", "3 cards found. I searched for: singles."),
+    ("my singles", "3 cards found. I searched for: singles."),
     ("cards in a deck", "1 in Burn."),
     ("how many decks do i have", "You have 1 deck.\nBurn: 1 card, 1.50 euros"),
 ])
@@ -98,3 +101,19 @@ def test_collections_from_before_decks_are_kept(tmp_path, monkeypatch):
     assert dict(conn.execute("SELECT * FROM collection").fetchone()) == before | {"deck_id": None}
     assert not conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'collection_before_decks'").fetchone()
     conn.close()
+
+
+def test_changes_are_saved_before_answering(client):  # noqa: F811
+    saved = []
+
+    async def spy(scope, receive, send):
+        async def check(message):
+            if message["type"] == "http.response.start":
+                conn = db.connect()
+                saved.append(conn.execute("SELECT COUNT(*) FROM decks").fetchone()[0])
+                conn.close()
+            await send(message)
+        await app(scope, receive, check)
+
+    assert TestClient(spy).post("/api/decks", json={"name": "Burn"}).status_code == 201
+    assert saved == [1]

@@ -159,13 +159,13 @@ def update(conn: sqlite3.Connection, current: dict, changes: dict) -> dict:
     return get(conn, current["id"])
 
 
-def move(conn: sqlite3.Connection, entry: dict, deck_id: int | None, copies: int) -> dict:
+def move(conn: sqlite3.Connection, entry: dict, deck_id: int | None, copies: int, **changes) -> dict:
     """Put some copies of an entry in a deck, or take them out. The others stay."""
     if copies >= entry["quantity"]:
-        return update(conn, entry, {"deck_id": deck_id})
+        return update(conn, entry, {"deck_id": deck_id} | changes)
     conn.execute("UPDATE collection SET quantity = quantity - ? WHERE id = ?", (copies, entry["id"]))
     columns = {k: entry[k] for k in (*IDENTITY, "notes")}
-    return add(conn, columns | {"deck_id": deck_id, "quantity": copies})
+    return add(conn, columns | {"deck_id": deck_id, "quantity": copies} | changes)
 
 
 def deck_id(conn: sqlite3.Connection, name: str) -> int | None:
@@ -176,15 +176,31 @@ def deck_id(conn: sqlite3.Connection, name: str) -> int | None:
     return conn.execute("SELECT id FROM decks WHERE name = ?", (name.strip(),)).fetchone()["id"]
 
 
-def decks(conn: sqlite3.Connection) -> list[dict]:
-    rows = conn.execute(
-        "SELECT d.id, d.name, COALESCE(SUM(e.quantity), 0) AS cards, "
+def summary(conn: sqlite3.Connection, condition: str = "", args: tuple = ()) -> dict:
+    """Totals of part of the collection, with its three most valuable cards to illustrate it."""
+    source = f"FROM collection e JOIN cards c ON c.id = e.card_id {condition}"
+    totals = conn.execute(
+        "SELECT COALESCE(SUM(e.quantity), 0) AS cards, "
         f"COALESCE(SUM(e.quantity * {unit_price('eur')}), 0) AS eur, "
-        f"COALESCE(SUM(e.quantity * {unit_price('usd')}), 0) AS usd "
-        "FROM decks d LEFT JOIN collection e ON e.deck_id = d.id LEFT JOIN cards c ON c.id = e.card_id "
-        "GROUP BY d.id ORDER BY d.name COLLATE NOCASE"
-    )
-    return [dict(r) for r in rows]
+        f"COALESCE(SUM(e.quantity * {unit_price('usd')}), 0) AS usd, "
+        "COALESCE(SUM(e.quantity * (e.confirmed = 0)), 0) AS unconfirmed, "
+        + ", ".join(f"COALESCE(SUM(e.quantity * (instr(c.colors, '{c}') > 0)), 0) AS {c}" for c in "WUBRG")
+        + ", COALESCE(SUM(e.quantity * (c.colors = '')), 0) AS C, "
+        f"COALESCE(SUM(e.quantity * (length(c.colors) > 1)), 0) AS M {source}", args).fetchone()
+    covers = conn.execute(
+        f"SELECT c.image, MAX({unit_price('eur')}) AS price {source} "
+        "GROUP BY c.oracle_id HAVING c.image IS NOT NULL ORDER BY price DESC NULLS LAST LIMIT 3", args)
+    result = dict(totals)
+    return {
+        "colors": {c: result.pop(c) for c in "WUBRGCM"},
+        **result,
+        "covers": [row["image"] for row in covers],
+    }
+
+
+def decks(conn: sqlite3.Connection) -> list[dict]:
+    rows = conn.execute("SELECT id, name FROM decks ORDER BY name COLLATE NOCASE").fetchall()
+    return [{**dict(d), **summary(conn, "WHERE e.deck_id = ?", (d["id"],))} for d in rows]
 
 
 def delete_deck(conn: sqlite3.Connection, id: int) -> bool:
@@ -195,33 +211,22 @@ def delete_deck(conn: sqlite3.Connection, id: int) -> bool:
 
 
 def stats(conn: sqlite3.Connection) -> dict:
-    totals = conn.execute(
-        "SELECT COALESCE(SUM(e.quantity), 0) AS cards, COUNT(DISTINCT c.oracle_id) AS unique_cards, "
-        f"COALESCE(SUM(e.quantity * {unit_price('eur')}), 0) AS eur, "
-        f"COALESCE(SUM(e.quantity * {unit_price('usd')}), 0) AS usd, "
-        "COALESCE(SUM(e.quantity * (e.confirmed = 0)), 0) AS unconfirmed "
-        "FROM collection e JOIN cards c ON c.id = e.card_id"
-    ).fetchone()
     sets = conn.execute(
         "SELECT c.set_code AS code, MAX(c.set_name) AS name, SUM(e.quantity) AS cards "
         "FROM collection e JOIN cards c ON c.id = e.card_id GROUP BY c.set_code ORDER BY name"
     ).fetchall()
-    colors = conn.execute(
-        "SELECT " + ", ".join(
-            f"COALESCE(SUM(e.quantity * (instr(c.colors, '{c}') > 0)), 0) AS {c}" for c in "WUBRG"
-        ) + ", COALESCE(SUM(e.quantity * (c.colors = '')), 0) AS C, "
-        "COALESCE(SUM(e.quantity * (length(c.colors) > 1)), 0) AS M "
-        "FROM collection e JOIN cards c ON c.id = e.card_id"
-    ).fetchone()
     locations = conn.execute(
         "SELECT DISTINCT location FROM collection WHERE location != '' ORDER BY location"
     ).fetchall()
+    unique = conn.execute(
+        "SELECT COUNT(DISTINCT c.oracle_id) FROM collection e JOIN cards c ON c.id = e.card_id").fetchone()[0]
     return {
-        **dict(totals),
-        "colors": dict(colors),
+        **summary(conn),
+        "unique_cards": unique,
         "sets": [dict(s) for s in sets],
         "locations": [r["location"] for r in locations],
         "decks": decks(conn),
+        "singles": summary(conn, "WHERE e.deck_id IS NULL"),
     }
 
 

@@ -8,10 +8,11 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import ask, catalog, collection, db
+from . import ask, catalog, collection, db, importer
 from .text import normalize
 
-Conn = Annotated[db.sqlite3.Connection, Depends(db.get_conn)]
+# "function" saves before answering, so the page can ask for the new totals at once.
+Conn = Annotated[db.sqlite3.Connection, Depends(db.get_conn, scope="function")]
 Finish = Literal["nonfoil", "foil", "etched"]
 Condition = Literal["NM", "EX", "GD", "LP", "PL", "PO"]  # Cardmarket grades below Mint
 Lang = Literal["en", "es"]
@@ -242,6 +243,14 @@ class DeckName(BaseModel):
     name: str = Field(min_length=1, max_length=100, pattern=r"\S")
 
 
+@app.post("/api/decks", status_code=201)
+def create_deck(conn: Conn, body: DeckName):
+    name = body.name.strip()
+    if conn.execute("SELECT 1 FROM decks WHERE name = ?", (name,)).fetchone():
+        raise HTTPException(409, "You already have a deck with that name")
+    return {"id": collection.deck_id(conn, name), "name": name}
+
+
 @app.patch("/api/decks/{deck_id}")
 def rename_deck(conn: Conn, deck_id: int, body: DeckName):
     try:
@@ -257,6 +266,52 @@ def rename_deck(conn: Conn, deck_id: int, body: DeckName):
 def delete_deck(conn: Conn, deck_id: int):
     if not collection.delete_deck(conn, deck_id):
         raise HTTPException(404, "Deck not found")
+
+
+class CardList(BaseModel):
+    text: str = Field(min_length=1, max_length=1_000_000)
+
+
+class ListedCard(BaseModel):
+    oracle_id: str
+    card_id: str | None = None
+    quantity: int = Field(ge=1, le=9999)
+    finish: Finish
+    condition: Condition = "NM"
+    lang: Lang = "en"
+    location: str = Field("", max_length=100)
+    notes: str = Field("", max_length=2000)
+
+
+class Import(BaseModel):
+    items: list[ListedCard] = Field(min_length=1, max_length=importer.MAX_ROWS)
+    deck_id: int | None = None
+    use_singles: bool = False  # Move copies that are already owned before adding new ones.
+
+
+@app.post("/api/import/read")
+def read_list(conn: Conn, body: CardList):
+    """Understands a list without saving anything."""
+    return importer.read(conn, body.text)
+
+
+@app.post("/api/import", status_code=201)
+def import_list(conn: Conn, body: Import):
+    """All or nothing: an error leaves the collection as it was."""
+    if body.deck_id and not conn.execute("SELECT 1 FROM decks WHERE id = ?", (body.deck_id,)).fetchone():
+        raise HTTPException(404, "Deck not found")
+    added = moved = 0
+    for item in body.items:
+        taken = 0
+        if body.deck_id and body.use_singles:
+            taken = importer.take_singles(conn, item.model_dump(), body.deck_id)
+        moved += taken
+        if new := item.quantity - taken:
+            entry = add_entry(conn, NewEntry(**item.model_dump(exclude={"quantity"}), quantity=new))
+            if body.deck_id:
+                collection.move(conn, entry, body.deck_id, new)
+            added += new
+    return {"added": added, "moved": moved}
 
 
 class Question(BaseModel):

@@ -7,7 +7,8 @@ Catalog for a Magic: The Gathering collection. It runs on your own PC and uses c
 - Finds cards by English or Spanish name, with or without accents.
 - Records quantity, edition, finish, condition, language, location and notes.
 - Lets you add a card by name only and settle its exact edition later.
-- Keeps your decks: each copy can belong to one, and searching a card tells you which.
+- Keeps your decks: create them empty, fill them card by card or from a list, and move cards with the arrow under each one.
+- Imports lists of cards: pasted text ("4 Lightning Bolt (M10) 146"), text files, or CSV files from other apps.
 - Shows prices in EUR (Cardmarket) and USD (TCGplayer), refreshed daily, and the total value.
 - Finds cards from a description in English or Spanish: "blue uncommon sorceries that cost less than 3". This is free and runs on your PC.
 - Exports the whole collection to CSV.
@@ -81,7 +82,7 @@ The API is documented at http://localhost:8000/docs while the backend is running
 - [x] Card database and collection API
 - [x] Search, add and edit interface
 - [x] Find cards by description
-- [ ] Add many cards at once from a pasted list or CSV
+- [x] Add many cards at once from a pasted list or CSV
 - [ ] Scan cards with a webcam or phone camera
 
 ---
