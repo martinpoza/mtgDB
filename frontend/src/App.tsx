@@ -1,22 +1,27 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react'
 import { AddDialog } from './AddDialog'
 import {
-  api, CONDITIONS, FINISHES, markLoaded, money,
+  api, CONDITIONS, FINISHES, markLoaded, money, OUTDATED, plural,
   type CatalogCard, type Currency, type DayValue, type Entry, type Finish, type Page,
   type Stats, type Status,
 } from './api'
 import { Ask } from './Ask'
-import { Decks } from './Decks'
+import { Collections, type Opened } from './Collections'
 import { EditDialog } from './EditDialog'
 import { Galaxy } from './Galaxy'
 import { Hero } from './Hero'
+import { ImportDialog } from './ImportDialog'
 import { ManaFilter } from './ManaFilter'
+import { MoveMenu } from './MoveMenu'
 
-const NO_FILTERS = { q: '', color: '', rarity: '', set_code: '', location: '', deck: '', unconfirmed: false }
+const NO_FILTERS = { q: '', color: '', rarity: '', set_code: '', location: '', unconfirmed: false }
 const PAGE_SIZE = 60
+const MAX_PAGE = 200 // the server gives no more at once
 
 export function App() {
   const [filters, setFilters] = useState(NO_FILTERS)
+  const [opened, setOpened] = useState<Opened>(null)
+  const [featured, setFeatured] = useState<Entry | null>(null)
   const [sort, setSort] = useState('added')
   const [currency, setCurrency] = useState<Currency>(
     () => (localStorage.getItem('currency') === 'usd' ? 'usd' : 'eur'))
@@ -25,36 +30,52 @@ export function App() {
   const [status, setStatus] = useState<Status | null>(null)
   const [version, setVersion] = useState(0) // bumped to reload the collection
   const [history, setHistory] = useState<DayValue[]>([])
-  const [adding, setAdding] = useState<true | CatalogCard | null>(null)
+  const [adding, setAdding] = useState<{ card?: CatalogCard; deck?: string } | null>(null)
+  const [importing, setImporting] = useState<string | null>(null) // name of the deck, '' for singles
+  const [message, setMessage] = useState('')
   const [asking, setAsking] = useState(false)
   const [editing, setEditing] = useState<Entry | null>(null)
   const [error, setError] = useState('')
   const reload = useCallback(() => setVersion((v) => v + 1), [])
 
-  const query = useCallback((offset: number) => {
+  const query = useCallback((offset: number, limit = PAGE_SIZE) => {
     const params = new URLSearchParams({
       sort: sort === 'price' && currency === 'usd' ? 'price_usd' : sort,
-      limit: String(PAGE_SIZE),
+      limit: String(limit),
       offset: String(offset),
     })
     for (const [key, value] of Object.entries(filters)) if (value) params.set(key, String(value))
+    if (opened && opened !== 'all') params.set('deck', opened)
     return `/collection?${params}`
-  }, [filters, sort, currency])
+  }, [filters, sort, currency, opened])
   const latest = useRef(query)
   latest.current = query
+  const loaded = useRef({ query, count: 0 })
 
   useEffect(() => {
+    if (!opened) return
     let current = true
+    // After a change to the same list, bring back as many cards as there were.
+    const count = loaded.current.query === query ? loaded.current.count : 0
     const timer = setTimeout(() => {
-      api<Page>(query(0))
-        .then((p) => { if (current) { setPage(p); setError('') } })
+      api<Page>(query(0, Math.min(Math.max(count, PAGE_SIZE), MAX_PAGE)))
+        .then((p) => {
+          if (!current) return
+          loaded.current = { query, count: p.items.length }
+          setPage(p)
+          setError('')
+        })
         .catch((e) => current && setError(e.message))
     }, 120)
     return () => { current = false; clearTimeout(timer) }
-  }, [query, version])
+  }, [query, version, opened])
 
   useEffect(() => {
-    api<Stats>('/collection/stats').then(setStats).catch((e) => setError(e.message))
+    api<Stats>('/collection/stats').then((s) => {
+      if (!s.singles) throw new Error(OUTDATED) // an older server is still running
+      setStats(s)
+    }).catch((e) => setError(e.message))
+    api<Page>('/collection?limit=1').then((p) => setFeatured(p.featured)).catch((e) => setError(e.message))
     api<DayValue[]>('/collection/history').then(setHistory).catch((e) => setError(e.message))
   }, [version])
 
@@ -80,7 +101,11 @@ export function App() {
     try {
       const next = await api<Page>(query(page!.items.length))
       // Ignore the answer if the filters changed while waiting.
-      if (latest.current === query) setPage({ ...next, featured: page!.featured, items: [...page!.items, ...next.items] })
+      if (latest.current === query) {
+        const items = [...page!.items, ...next.items]
+        loaded.current = { query, count: items.length }
+        setPage({ ...next, items })
+      }
     } catch (e) {
       setError((e as Error).message)
     }
@@ -90,7 +115,32 @@ export function App() {
   const filtered = Object.values(filters).some(Boolean)
   const ready = !!status?.printings
   const decks = stats?.decks ?? []
-  const deck = decks.find((d) => String(d.id) === filters.deck)
+  const shown = opened === '0' ? stats?.singles : decks.find((d) => String(d.id) === opened) ?? stats
+
+  function open(list: Opened) {
+    setPage(null)
+    setFilters(NO_FILTERS)
+    setOpened(list)
+  }
+
+  /** Looks through every card, whichever list was open. */
+  function search(q: string) {
+    if (q && opened !== 'all') {
+      open('all')
+      setFilters({ ...NO_FILTERS, q })
+    } else filter({ q })
+  }
+
+  function changed(text: string) {
+    setMessage(text)
+    reload()
+  }
+
+  useEffect(() => {
+    if (!message) return
+    const timer = setTimeout(() => setMessage(''), 5000)
+    return () => clearTimeout(timer)
+  }, [message])
 
   const mood = editing ? editing.colors : 'CM'.includes(filters.color) ? '' : filters.color
   const downloading = !!status?.step.startsWith('Download')
@@ -110,7 +160,7 @@ export function App() {
       <header className="top">
         <strong className="logo">mtgDB</strong>
         <input type="search" aria-label="Search your collection" placeholder="Search your cards by name, type, deck or note"
-          value={filters.q} onChange={(e) => filter({ q: e.target.value })} />
+          value={filters.q} onChange={(e) => search(e.target.value)} />
         <div className="switch" role="group" aria-label="Currency">
           {(['eur', 'usd'] as const).map((c) => (
             <button key={c} aria-pressed={currency === c} aria-label={c === 'eur' ? 'Euros' : 'Dollars'}
@@ -118,12 +168,11 @@ export function App() {
           ))}
         </div>
         <button aria-expanded={asking} disabled={!ready} onClick={() => setAsking(!asking)}>Ask for cards</button>
-        <button className="primary" disabled={!ready} onClick={() => setAdding(true)}>Add cards</button>
+        <button className="primary" disabled={!ready} onClick={() => setAdding({})}>Add cards</button>
       </header>
 
       <main>
-        <Hero page={page} stats={stats} history={history} filtered={filtered} deck={deck?.name} currency={currency}
-          onOpen={setEditing} onClear={() => setFilters(NO_FILTERS)} />
+        <Hero card={featured} stats={stats} history={history} currency={currency} onOpen={setEditing} />
 
         {status?.running && (
           <div className="notice" role="status">
@@ -141,73 +190,82 @@ export function App() {
         )}
         {error && <p className="notice error" role="alert">{error}</p>}
 
-        {decks.length > 0 && (
-          <Decks decks={decks} loose={stats!.cards - decks.reduce((sum, d) => sum + d.cards, 0)} currency={currency}
-            value={filters.deck} onChange={(deck) => filter({ deck })} onChanged={reload} />
-        )}
-
-        <search className="filters">
-          <ManaFilter counts={stats?.colors} value={filters.color} onChange={(color) => filter({ color })} />
-          <div className="selects">
-            <select aria-label="Rarity" value={filters.rarity} onChange={(e) => filter({ rarity: e.target.value })}>
-              <option value="">Any rarity</option>
-              <option value="common">Common</option><option value="uncommon">Uncommon</option>
-              <option value="rare">Rare</option><option value="mythic">Mythic</option>
-              <option value="special">Special</option><option value="bonus">Bonus</option>
-            </select>
-            <select aria-label="Set" value={filters.set_code} onChange={(e) => filter({ set_code: e.target.value })}>
-              <option value="">Any set</option>
-              {stats?.sets.map((s) => <option key={s.code} value={s.code}>{s.name} ({s.cards})</option>)}
-            </select>
-            <select aria-label="Location" value={filters.location} onChange={(e) => filter({ location: e.target.value })}>
-              <option value="">Any location</option>
-              {stats?.locations.map((l) => <option key={l}>{l}</option>)}
-            </select>
-            <button aria-pressed={filters.unconfirmed} onClick={() => filter({ unconfirmed: !filters.unconfirmed })}>
-              Edition to check{stats ? ` (${stats.unconfirmed})` : ''}
-            </button>
-          </div>
-          <select aria-label="Sort by" value={sort} onChange={(e) => setSort(e.target.value)}>
-            <option value="added">Last added</option><option value="name">Name</option>
-            <option value="price">Highest price</option><option value="set">Newest set</option>
-            <option value="quantity">Most copies</option>
-          </select>
-        </search>
-
-        {page?.entries === 0 && (
-          <p className="empty">{filtered ? 'None of your cards match these filters.'
-            : `Your collection is empty.${ready ? ' Choose “Add cards” to start.' : ''}`}</p>
-        )}
-
-        <ul className="grid">
-          {page?.items.map((entry) => (
-            <li key={entry.id}>
-              <button className="card" onClick={() => setEditing(entry)}>
-                <span className={`art ${entry.finish !== 'nonfoil' ? 'foil' : ''}`}>
-                  {entry.image ? <img src={entry.image} alt="" loading="lazy" onLoad={markLoaded} /> : entry.name}
-                </span>
-                <span className="line">
-                  <strong>{(entry.lang === 'es' && entry.name_es) || entry.name}</strong>
-                  {entry.quantity > 1 && <b>×{entry.quantity}</b>}
-                </span>
-                <span className="line">
-                  <span className={entry.confirmed ? '' : 'to-check'}>
-                    {entry.confirmed ? `${entry.set_code.toUpperCase()} ${entry.collector_number}` : 'Edition to check'}
-                  </span>
-                  <span className="price">{!entry.confirmed && entry[currency] !== null && '~'}{money(entry[currency], currency)}</span>
-                </span>
-                {decks.length > 0 && (
-                  <small className={entry.deck ? 'deck-name' : ''}>{entry.deck ? `In ${entry.deck}` : 'Not in a deck'}</small>
+        {stats && (
+          <Collections stats={stats} currency={currency} opened={opened} searching={!!filters.q} loaded={!!page}
+            onOpen={open} onChanged={reload} onAdd={(deck) => setAdding({ deck })} onImport={setImporting}>
+            <search className="filters">
+              <ManaFilter counts={shown?.colors} value={filters.color} onChange={(color) => filter({ color })} />
+              <div className="selects">
+                <select aria-label="Rarity" value={filters.rarity} onChange={(e) => filter({ rarity: e.target.value })}>
+                  <option value="">Any rarity</option>
+                  <option value="common">Common</option><option value="uncommon">Uncommon</option>
+                  <option value="rare">Rare</option><option value="mythic">Mythic</option>
+                  <option value="special">Special</option><option value="bonus">Bonus</option>
+                </select>
+                <select aria-label="Set" value={filters.set_code} onChange={(e) => filter({ set_code: e.target.value })}>
+                  <option value="">Any set</option>
+                  {stats?.sets.map((s) => <option key={s.code} value={s.code}>{s.name}{opened === 'all' && ` (${s.cards})`}</option>)}
+                </select>
+                <select aria-label="Location" value={filters.location} onChange={(e) => filter({ location: e.target.value })}>
+                  <option value="">Any location</option>
+                  {stats?.locations.map((l) => <option key={l}>{l}</option>)}
+                </select>
+                <button aria-pressed={filters.unconfirmed} onClick={() => filter({ unconfirmed: !filters.unconfirmed })}>
+                  Edition to check{stats ? ` (${shown?.unconfirmed ?? 0})` : ''}
+                </button>
+              </div>
+              <select aria-label="Sort by" value={sort} onChange={(e) => setSort(e.target.value)}>
+                <option value="added">Last added</option><option value="name">Name</option>
+                <option value="price">Highest price</option><option value="set">Newest set</option>
+                <option value="quantity">Most copies</option>
+              </select>
+            </search>
+            {filtered && !!page?.entries && (
+              <p className="found">
+                {plural(page.cards, 'card')}, {money(page[currency], currency)}
+                {page.places?.some((p) => p.name) && opened === 'all' && (
+                  <strong>{page.places.map((p) => (p.name ? `${p.cards.toLocaleString()} in ${p.name}`
+                    : plural(p.cards, 'single'))).join(', ')}</strong>
                 )}
-                <small>{[
-                  CONDITIONS[entry.condition], entry.finish !== 'nonfoil' && FINISHES[entry.finish], entry.location,
-                ].filter(Boolean).join(', ')}</small>
-              </button>
-            </li>
-          ))}
-        </ul>
-        {page && page.items.length < page.entries && (
-          <button className="more" onClick={loadMore}>Show more ({page.entries - page.items.length} left)</button>
+                <button className="quiet" onClick={() => setFilters(NO_FILTERS)}>Clear filters</button>
+              </p>
+            )}
+
+            {page?.entries === 0 && (
+              <p className="empty">{filtered ? 'None of your cards match these filters.'
+                : opened === '0' ? 'You have no singles. Every card is in a deck.'
+                  : `Your collection is empty.${ready ? ' Choose “Add cards” to start.' : ''}`}</p>
+            )}
+
+            <ul className="grid">
+              {page?.items.map((entry) => (
+                <li key={entry.id}>
+                  <button className="card" onClick={() => setEditing(entry)}>
+                    <span className={`art ${entry.finish !== 'nonfoil' ? 'foil' : ''}`}>
+                      {entry.image ? <img src={entry.image} alt="" loading="lazy" onLoad={markLoaded} /> : entry.name}
+                    </span>
+                    <span className="line">
+                      <strong>{(entry.lang === 'es' && entry.name_es) || entry.name}</strong>
+                      {entry.quantity > 1 && <b>×{entry.quantity}</b>}
+                    </span>
+                    <span className="line">
+                      <span className={entry.confirmed ? '' : 'to-check'}>
+                        {entry.confirmed ? `${entry.set_code.toUpperCase()} ${entry.collector_number}` : 'Edition to check'}
+                      </span>
+                      <span className="price">{!entry.confirmed && entry[currency] !== null && '~'}{money(entry[currency], currency)}</span>
+                    </span>
+                    <small>{[
+                      CONDITIONS[entry.condition], entry.finish !== 'nonfoil' && FINISHES[entry.finish], entry.location,
+                    ].filter(Boolean).join(', ')}</small>
+                  </button>
+                  <MoveMenu entry={entry} decks={decks} onMoved={changed} />
+                </li>
+              ))}
+            </ul>
+            {page && page.items.length < page.entries && (
+              <button className="more" onClick={loadMore}>Show more ({page.entries - page.items.length} left)</button>
+            )}
+          </Collections>
         )}
 
         <footer className="bottom">
@@ -218,18 +276,21 @@ export function App() {
         </footer>
       </main>
 
-      <Ask open={asking} currency={currency} onOpen={setEditing} onAdd={setAdding}
+      <Ask open={asking} currency={currency} onOpen={setEditing} onAdd={(card) => setAdding({ card })}
         onClose={() => setAsking(false)} />
 
       {adding && <AddDialog currency={currency} locations={stats?.locations ?? []} decks={decks}
-        initial={adding === true ? undefined : {
-          card: { ...adding, matched: adding.name, lang: 'en' },
-          draft: {
-            card_id: adding.card_id,
-            finish: (adding.finishes.includes('nonfoil') ? 'nonfoil' : adding.finishes.split(',')[0]) as Finish,
-          },
+        initial={{
+          card: adding.card && { ...adding.card, matched: adding.card.name, lang: 'en' },
+          draft: adding.card ? {
+            card_id: adding.card.card_id,
+            finish: (adding.card.finishes.includes('nonfoil') ? 'nonfoil' : adding.card.finishes.split(',')[0]) as Finish,
+          } : { deck: adding.deck ?? '' },
         }}
         onAdded={reload} onClose={() => setAdding(null)} />}
+      {importing !== null && <ImportDialog decks={decks} initialDeck={importing} onClose={() => setImporting(null)}
+        onImported={(text) => { setImporting(null); changed(text) }} />}
+      {message && <p className="toast" role="status">{message}</p>}
       {editing && <EditDialog key={editing.id} entry={editing} currency={currency}
         locations={stats?.locations ?? []} decks={decks} onClose={() => setEditing(null)}
         onSaved={() => { setEditing(null); reload() }} />}

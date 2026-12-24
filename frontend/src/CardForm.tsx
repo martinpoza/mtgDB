@@ -102,7 +102,7 @@ export function CardForm({ oracleId, draft, onChange, currency, locations, decks
               setNaming(e.target.value === 'new')
               set({ deck: e.target.value.startsWith('deck:') ? e.target.value.slice(5) : '', deck_copies: undefined })
             }}>
-            <option value="">{entry ? 'Not in a deck' : 'No, it is not in a deck'}</option>
+            <option value="">{entry ? 'Single, not in a deck' : 'No, it is a single'}</option>
             {decks.map((d) => <option key={d.id} value={`deck:${d.name}`}>{d.name}</option>)}
             <option value="new">Create a new deck…</option>
           </select>

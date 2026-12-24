@@ -1,0 +1,154 @@
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { api, money, plural, type Currency, type Deck, type Stats, type Summary } from './api'
+import { Dialog } from './Dialog'
+import { Arrow } from './MoveMenu'
+
+/** Which list is open: every card, the singles ('0'), or a deck id. */
+export type Opened = string | null
+
+/** One row for all cards, each deck and the singles. The open one shows its list, given as children. */
+export function Collections({ stats, currency, opened, searching, loaded, children, onOpen, onChanged, onAdd, onImport }: {
+  stats: Stats
+  currency: Currency
+  opened: Opened
+  searching: boolean
+  loaded: boolean
+  children: ReactNode
+  onOpen: (opened: Opened) => void
+  onChanged: () => void
+  onAdd: (deck: string) => void
+  onImport: (deck: string) => void
+}) {
+  const [creating, setCreating] = useState(false)
+  const open = useRef<HTMLLIElement>(null)
+
+  const rows: { id: string; name: string; summary: Summary; deck?: Deck }[] = [
+    { id: 'all', name: 'All cards', summary: stats },
+    ...stats.decks.map((d) => ({ id: String(d.id), name: d.name, summary: d, deck: d })),
+    { id: '0', name: 'Singles', summary: stats.singles },
+  ]
+
+  // Runs again when the list arrives: before that the page can be too short to scroll.
+  // A new deck has no row until the totals arrive.
+  const listed = rows.some((r) => r.id === opened)
+  useEffect(() => {
+    if (opened === null) return
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+    open.current?.scrollIntoView({ block: 'start', behavior: still ? 'auto' : 'smooth' })
+  }, [opened, searching, loaded, listed])
+
+  return (
+    <section className="collections" aria-label="Your decks and singles">
+      <header>
+        <h2>Decks and singles</h2>
+        <button onClick={() => onImport('')}>Import a list</button>
+        <button className="primary" onClick={() => setCreating(true)}>Create deck</button>
+      </header>
+      <ul>
+        {rows.map(({ id, name, summary, deck }) => (
+          <li key={id} ref={opened === id ? open : undefined}>
+            <button className="collection" aria-expanded={opened === id} onClick={() => onOpen(opened === id ? null : id)}>
+              <span className="collection-name">{name}<small>{plural(summary.cards, 'card')}</small></span>
+              <span className="covers">
+                {summary.covers.map((c) => <img key={c} src={c.replace('/normal/', '/small/')} alt="" loading="lazy" />)}
+              </span>
+              <span className="collection-value">{money(summary[currency], currency)}</span>
+              <Arrow />
+            </button>
+            {opened === id && (
+              <div className="opened">
+                {deck && (
+                  <DeckActions deck={deck} onAdd={() => onAdd(deck.name)} onImport={() => onImport(deck.name)}
+                    onChanged={onChanged} onDeleted={() => { onOpen(null); onChanged() }} />
+                )}
+                {deck && !deck.cards
+                  ? <p className="empty">This deck is empty. Add its cards one by one, or import a list.</p> : children}
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+      {creating && (
+        <CreateDeck onClose={() => setCreating(false)}
+          onCreated={(id) => { setCreating(false); onChanged(); onOpen(String(id)) }} />
+      )}
+    </section>
+  )
+}
+
+function CreateDeck({ onCreated, onClose }: { onCreated: (id: number) => void; onClose: () => void }) {
+  const [name, setName] = useState('')
+  const [error, setError] = useState('')
+
+  async function save(event: FormEvent) {
+    event.preventDefault()
+    try {
+      onCreated((await api<{ id: number }>('/decks', 'POST', { name })).id)
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+
+  return (
+    <Dialog title="Create deck" onClose={onClose}>
+      <form onSubmit={save}>
+        <label>Name of the deck
+          <input data-autofocus required maxLength={100} pattern=".*\S.*" title="Write a name" value={name}
+            onChange={(e) => setName(e.target.value)} />
+        </label>
+        {error && <p className="error" role="alert">{error}</p>}
+        <footer><button className="primary">Create deck</button></footer>
+      </form>
+    </Dialog>
+  )
+}
+
+function DeckActions({ deck, onAdd, onImport, onChanged, onDeleted }: {
+  deck: Deck
+  onAdd: () => void
+  onImport: () => void
+  onChanged: () => void
+  onDeleted: () => void
+}) {
+  const [mode, setMode] = useState<'rename' | 'delete' | null>(null)
+  const [name, setName] = useState(deck.name)
+  const [error, setError] = useState('')
+
+  async function send(method: string, done: () => void, body?: unknown) {
+    try {
+      await api(`/decks/${deck.id}`, method, body)
+      setMode(null)
+      setError('')
+      done()
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+
+  return (
+    <div className="deck-actions">
+      {mode === 'rename' ? (
+        <form onSubmit={(e) => { e.preventDefault(); send('PATCH', onChanged, { name }) }}>
+          <input autoFocus required maxLength={100} aria-label="Deck name" value={name}
+            onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && setMode(null)} />
+          <button className="primary">Save name</button>
+          <button type="button" className="quiet" onClick={() => setMode(null)}>Cancel</button>
+        </form>
+      ) : mode === 'delete' ? (
+        <>
+          <span>Delete {deck.name}? Its cards stay in your collection as singles.</span>
+          <button className="danger" onClick={() => send('DELETE', onDeleted)}>Yes, delete the deck</button>
+          <button onClick={() => setMode(null)}>Keep</button>
+        </>
+      ) : (
+        <>
+          <button className="primary" onClick={onAdd}>Add cards</button>
+          <button onClick={onImport}>Import a list</button>
+          <button className="quiet" onClick={() => { setName(deck.name); setMode('rename') }}>Rename</button>
+          <button className="quiet" onClick={() => setMode('delete')}>Delete deck</button>
+        </>
+      )}
+      {error && <p className="error" role="alert">{error}</p>}
+    </div>
+  )
+}

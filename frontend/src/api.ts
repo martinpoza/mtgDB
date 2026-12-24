@@ -65,12 +65,37 @@ export interface Place {
   cards: number
 }
 
-export interface Deck {
-  id: number
-  name: string
+/** Totals of a deck, of the singles or of everything. */
+export interface Summary {
   cards: number
   eur: number
   usd: number
+  unconfirmed: number
+  colors: Record<string, number>
+  covers: string[] // images of the most valuable cards
+}
+
+export interface Deck extends Summary {
+  id: number
+  name: string
+}
+
+/** A line of an imported list. With a problem, the rest is missing. */
+export interface ListedCard {
+  line: string
+  problem: string | null
+  note: string | null
+  quantity: number
+  oracle_id: string
+  card_id: string | null
+  name: string
+  set_code: string
+  collector_number: string
+  finish: Finish
+  condition: string
+  lang: Lang
+  image: string | null
+  singles: number // copies already owned that are in no deck
 }
 
 export interface Page {
@@ -113,16 +138,12 @@ export interface DayValue {
   usd: number
 }
 
-export interface Stats {
-  cards: number
+export interface Stats extends Summary {
   unique_cards: number
-  eur: number
-  usd: number
-  unconfirmed: number
-  colors: Record<string, number>
   sets: { code: string; name: string; cards: number }[]
   locations: string[]
   decks: Deck[]
+  singles: Summary
 }
 
 export interface Status {
@@ -148,6 +169,8 @@ export const FINISHES: Record<Finish, string> = {
   etched: 'Etched foil',
 }
 export const LANGS: Record<Lang, string> = { en: 'English', es: 'Spanish' }
+
+export const OUTDATED = 'mtgDB was updated while it was open. Run start.bat again to finish the update.'
 
 export class ApiError extends Error {
   status: number
@@ -179,7 +202,7 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
   if (!response.ok) {
     // The page is newer than the server that is still running behind it.
     if (response.status === 405) {
-      throw new ApiError(405, 'mtgDB was updated while it was open. Run start.bat again to finish the update.')
+      throw new ApiError(405, OUTDATED)
     }
     const detail = (await response.json().catch(() => null))?.detail
     throw new ApiError(response.status,
@@ -187,6 +210,8 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
   }
   return response.status === 204 ? (undefined as T) : response.json()
 }
+
+export const plural = (count: number, word: string) => `${count.toLocaleString()} ${word}${count === 1 ? '' : 's'}`
 
 export function money(value: number | null, currency: Currency): string {
   if (value === null) return 'No price'

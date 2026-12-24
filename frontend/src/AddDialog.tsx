@@ -11,11 +11,11 @@ export function AddDialog({ currency, locations, decks, initial, onAdded, onClos
   currency: Currency
   locations: string[]
   decks: Deck[]
-  initial?: { card: NameMatch; draft: Partial<Draft> }
+  initial?: { card?: NameMatch; draft: Partial<Draft> }
   onAdded: () => void
   onClose: () => void
 }) {
-  const [query, setQuery] = useState(initial?.card.name ?? '')
+  const [query, setQuery] = useState(initial?.card?.name ?? '')
   const [matches, setMatches] = useState<NameMatch[] | null>(null)
   const [active, setActive] = useState(0)
   const [card, setCard] = useState<NameMatch | null>(initial?.card ?? null)
