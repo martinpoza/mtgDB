@@ -22,7 +22,7 @@ def _cards(conn: sqlite3.Connection, deck_id: int) -> list[dict]:
     return [dict(r) for r in conn.execute(
         "SELECT c.oracle_id, MAX(c.name) AS name, MAX(c.type_line) AS type_line, MAX(c.mana_cost) AS mana_cost, "
         "MAX(c.cmc) AS cmc, MAX(c.oracle_text) AS oracle_text, MAX(c.formats) AS formats, "
-        f"MAX(c.color_identity) AS identity, MAX({CAN_LEAD}) AS can_lead, SUM(e.quantity) AS copies "
+        f"MAX(c.color_identity) AS identity, MAX({CAN_LEAD}) AS can_lead, MAX(c.image) AS image, SUM(e.quantity) AS copies "
         "FROM collection e JOIN cards c ON c.id = e.card_id WHERE e.deck_id = ? "
         "GROUP BY c.oracle_id ORDER BY c.name COLLATE NOCASE", (deck_id,))]
 
@@ -106,7 +106,7 @@ def analyse(conn: sqlite3.Connection, deck_id: int) -> dict | None:
         "types": [{"name": t, "cards": n} for t, n in types.items() if n],
         "colors": [{"color": c, "needs": needs[c], "makes": makes[c]} for c in "WUBRG" if needs[c]],
         "commander": leaders,
-        "candidates": [{"oracle_id": c["oracle_id"], "name": c["name"]} for c in cards if c["can_lead"]],
+        "candidates": [{"oracle_id": c["oracle_id"], "name": c["name"], "image": c["image"]} for c in cards if c["can_lead"]],
         "formats": [_legality(cards, code, leaders) for code in FORMATS] if cards else [],
     }
 

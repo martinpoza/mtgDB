@@ -170,7 +170,7 @@ export interface Analysis {
   types: { name: string; cards: number }[]
   colors: { color: string; needs: number; makes: number }[]
   commander: string[]
-  candidates: { oracle_id: string; name: string }[]
+  candidates: { oracle_id: string; name: string; image: string | null }[]
   formats: { format: string; legal: boolean; unsure: boolean; problems: { text: string; cards: string[] }[] }[]
 }
 

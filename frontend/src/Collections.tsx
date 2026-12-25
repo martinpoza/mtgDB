@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { api, money, plural, type Currency, type Deck, type Stats, type Summary } from './api'
+import { CommanderDialog } from './CommanderDialog'
 import { DeckAnalysis } from './DeckAnalysis'
 import { Dialog } from './Dialog'
 import { Arrow } from './MoveMenu'
@@ -135,6 +136,7 @@ function DeckActions({ deck, version, onAdd, onImport, onEditions, onSelect, onC
   onChanged: () => void
   onDeleted: () => void
 }) {
+  const [choosing, setChoosing] = useState(false)
   const [analysing, setAnalysing] = useState(false)
   const [mode, setMode] = useState<'rename' | 'delete' | null>(null)
   const [name, setName] = useState(deck.name)
@@ -171,6 +173,7 @@ function DeckActions({ deck, version, onAdd, onImport, onEditions, onSelect, onC
         <>
           <button className="primary" onClick={onAdd}>Add cards</button>
           <button onClick={onImport}>Import a list</button>
+          {deck.cards > 0 && <button onClick={() => setChoosing(true)}>{deck.commanders.length ? 'Change commander' : 'Choose commander'}</button>}
           {deck.cards > 0 && <button onClick={() => onSelect('move')}>Move cards</button>}
           {deck.cards > 0 && <button onClick={() => onSelect('remove')}>Remove cards</button>}
           {deck.cards > 0 && <button onClick={onEditions}>Change editions</button>}
@@ -181,6 +184,8 @@ function DeckActions({ deck, version, onAdd, onImport, onEditions, onSelect, onC
       )}
       {error && <p className="error" role="alert">{error}</p>}
     </div>
+    {choosing && <CommanderDialog deck={deck} onClose={() => setChoosing(false)}
+      onChosen={() => { setChoosing(false); onChanged() }} />}
     {analysing && deck.cards > 0 && <DeckAnalysis deck={deck.id} version={version} onChanged={onChanged} />}
     </>
   )

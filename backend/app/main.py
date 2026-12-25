@@ -642,6 +642,15 @@ async def scan_card(conn: Conn, request: Request, framed: bool = False, finish: 
     return importer.listed(conn, card, line=card["name"], quantity=1, finish=finish, exact=exact, lang=found["lang"])
 
 
+class Pages(StaticFiles):
+    """Browsers ask each time if a page has changed, so none keeps showing an old version."""
+
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 class Password(BaseModel):
     password: str = Field(min_length=8, max_length=200)
 
@@ -762,4 +771,4 @@ def ask_for_cards(conn: Conn, body: Question):
 # The built interface, when it exists. During development Vite serves it instead.
 DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 if DIST.is_dir():
-    app.mount("/", StaticFiles(directory=DIST, html=True), name="frontend")
+    app.mount("/", Pages(directory=DIST, html=True), name="frontend")

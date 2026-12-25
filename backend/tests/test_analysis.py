@@ -37,7 +37,7 @@ def test_deck_analysis(client):  # noqa: F811
     assert (green["needs"], green["makes"]) == (4, 62)
     assert {t["name"]: t["cards"] for t in result["types"]} == {"Land": 60, "Creature": 3, "Instant": 10}
     assert report(result, "Modern") == {}
-    assert result["candidates"] == [{"oracle_id": "oracle-Boss", "name": "Boss"}]
+    assert [(c["oracle_id"], c["name"]) for c in result["candidates"]] == [("oracle-Boss", "Boss")]
     url = f"/api/decks/{deck}/commander"
     assert client.put(url, json={"oracle_ids": ["other"]}).status_code == 422
     commander = report(client.put(url, json={"oracle_ids": ["oracle-Boss"]}).json(), "Commander")

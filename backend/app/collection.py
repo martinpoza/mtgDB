@@ -234,7 +234,8 @@ def deck_id(conn: sqlite3.Connection, name: str) -> int | None:
 
 def summary(conn: sqlite3.Connection, condition: str = "", args: tuple = (), commander: str = "") -> dict:
     """Totals of part of the collection, and three cards to illustrate it: the commander and the most valuable."""
-    source = f"FROM collection e JOIN cards c ON c.id = e.card_id {condition}"
+    # CROSS JOIN starts from the cards owned, and not from every card that exists.
+    source = f"FROM collection e CROSS JOIN cards c ON c.id = e.card_id {condition}"
     totals = conn.execute(
         "SELECT COALESCE(SUM(e.quantity), 0) AS cards, "
         f"COALESCE(SUM(e.quantity * {unit_price('eur')}), 0) AS eur, "
@@ -278,13 +279,13 @@ def delete_deck(conn: sqlite3.Connection, id: int) -> bool:
 def stats(conn: sqlite3.Connection) -> dict:
     sets = conn.execute(
         "SELECT c.set_code AS code, MAX(c.set_name) AS name, SUM(e.quantity) AS cards "
-        "FROM collection e JOIN cards c ON c.id = e.card_id GROUP BY c.set_code ORDER BY name"
+        "FROM collection e CROSS JOIN cards c ON c.id = e.card_id GROUP BY c.set_code ORDER BY name"
     ).fetchall()
     locations = conn.execute(
         "SELECT DISTINCT location FROM collection WHERE location != '' ORDER BY location"
     ).fetchall()
     unique = conn.execute(
-        "SELECT COUNT(DISTINCT c.oracle_id) FROM collection e JOIN cards c ON c.id = e.card_id").fetchone()[0]
+        "SELECT COUNT(DISTINCT c.oracle_id) FROM collection e CROSS JOIN cards c ON c.id = e.card_id").fetchone()[0]
     return {
         **summary(conn),
         "unique_cards": unique,
