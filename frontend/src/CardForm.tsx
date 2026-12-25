@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import {
   api, CONDITIONS, FINISHES, LANGS, markLoaded, money, printingPrice,
   type Currency, type Deck, type Entry, type Finish, type Lang, type Printing,
@@ -26,10 +26,11 @@ interface Props {
   decks: Deck[]
   entry?: Entry // the entry being edited
   image: string | null // shown until an edition is chosen
+  children?: ReactNode // goes under the fields, before the editions
 }
 
 /** Fields shared by the add and edit dialogs. */
-export function CardForm({ oracleId, draft, onChange, currency, locations, decks, entry, image }: Props) {
+export function CardForm({ oracleId, draft, onChange, currency, locations, decks, entry, image, children }: Props) {
   const [printings, setPrintings] = useState<Printing[]>([])
   const [filter, setFilter] = useState('')
   const [error, setError] = useState('')
@@ -134,6 +135,8 @@ export function CardForm({ oracleId, draft, onChange, currency, locations, decks
           <input maxLength={2000} value={draft.notes} onChange={(e) => set({ notes: e.target.value })} />
         </label>
       </div>
+      {children}
+      </div>
 
       <fieldset className="editions">
         <legend>Edition</legend>
@@ -143,15 +146,15 @@ export function CardForm({ oracleId, draft, onChange, currency, locations, decks
             value={filter} onChange={(e) => setFilter(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()} />
         )}
+        <label className="edition unsure">
+          <input type="radio" name="edition" checked={!draft.card_id} onChange={() => choose(null)} />
+          <span>Not sure yet<small>Uses a recent edition as a guess and marks the card to check</small></span>
+        </label>
         <div className="edition-list">
-          <label className="edition">
-            <input type="radio" name="edition" checked={!draft.card_id} onChange={() => choose(null)} />
-            <span>Not sure yet<small>Uses a recent edition as a guess and marks the card to check</small></span>
-          </label>
           {visible.map((p) => (
             <label key={p.id} className="edition">
               <input type="radio" name="edition" checked={draft.card_id === p.id} onChange={() => choose(p)} />
-              {p.image && <img src={(draft.lang === 'es' && p.image_es) || p.image} alt="" loading="lazy" />}
+              <span className="edition-art">{p.image && <img src={(draft.lang === 'es' && p.image_es) || p.image} alt="" loading="lazy" />}</span>
               <span>{p.set_name}
                 <small>{p.set_code.toUpperCase()} #{p.collector_number}, {p.released_at.slice(0, 4)}
                   {!p.finishes.split(',').includes(draft.finish) && `, ${FINISHES[p.finishes.split(',')[0] as Finish].toLowerCase()} only`}</small>
@@ -164,7 +167,6 @@ export function CardForm({ oracleId, draft, onChange, currency, locations, decks
           ))}
         </div>
       </fieldset>
-      </div>
     </div>
   )
 }

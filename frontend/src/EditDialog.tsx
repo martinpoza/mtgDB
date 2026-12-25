@@ -63,8 +63,9 @@ export function EditDialog({ entry, currency, locations, decks, onCommander, onS
         {chosen ? <p className="success" role="status">{chosen}</p>
           : <CommanderChoice entry={entry} decks={decks} onDone={(text) => { setChosen(text); onCommander() }} />}
         <CardForm oracleId={entry.oracle_id} draft={draft} onChange={setDraft}
-          currency={currency} locations={locations} decks={decks} entry={entry} image={entry.image} />
-        {!!entry.confirmed && <PriceHistory entry={entry} currency={currency} />}
+          currency={currency} locations={locations} decks={decks} entry={entry} image={entry.image}>
+          {!!entry.confirmed && <PriceHistory entry={entry} currency={currency} />}
+        </CardForm>
         {error && <p className="error" role="alert">{error}</p>}
         <footer>
           {removing ? (

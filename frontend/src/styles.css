@@ -346,17 +346,20 @@ dialog label > input, dialog label > select { font-size: 1rem; color: var(--ink)
 .fields .wide { grid-column: span 2; }
 .matches li { display: flex; align-items: center; gap: 0.9rem; padding: 0.45rem 0.6rem; cursor: pointer; }
 .matches li[aria-selected='true'] { background: rgb(236 228 212 / 0.06); }
-.matches img, .edition img { width: 2.4rem; aspect-ratio: 488 / 680; border-radius: 0.15rem; object-fit: cover; }
-.editions { min-width: 0; margin: 0; padding: 0; border: 0; }
+.matches img { width: 2.4rem; aspect-ratio: 488 / 680; border-radius: 0.15rem; object-fit: cover; }
+.editions { grid-column: 1 / -1; min-width: 0; margin: 0; padding: 0; border: 0; }
 .editions legend { padding: 0 0 0.35rem; font-size: 0.875rem; color: var(--soft); }
 .editions input[type='search'] { width: 100%; margin-bottom: 0.5rem; }
-.edition-list { max-height: 17rem; overflow-y: auto; border: 1px solid var(--line); }
-.edition { display: flex; align-items: center; gap: 0.9rem; padding: 0.55rem 0.9rem; cursor: pointer; }
-.edition + .edition { border-top: 1px solid var(--line); }
-.edition:has(:checked) { background: var(--glow); }
-.edition .price { margin-left: auto; }
-.edition span:not(.price) { overflow-wrap: anywhere; }
-.edition img { flex: none; }
+/* Big enough to compare the pictures. The gold frame stays around the card. */
+.edition-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(12rem, 32vw), 1fr)); gap: 1.75rem 1.25rem; padding: 0.75rem 0.4rem 1rem; }
+.edition { position: relative; cursor: pointer; overflow-wrap: anywhere; }
+.edition.unsure { display: flex; align-items: center; gap: 0.9rem; padding-block: 0.6rem; }
+.edition-list input { position: absolute; opacity: 0; pointer-events: none; }
+.edition-list .edition > span { display: block; }
+.edition-art { aspect-ratio: 488 / 680; margin-bottom: 0.75rem; border-radius: 4.75% / 3.5%; background: rgb(236 228 212 / 0.06); }
+.edition-art img { display: block; width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
+.edition:has(:checked) .edition-art { outline: 2px solid var(--gold); outline-offset: 4px; box-shadow: 0 0 40px rgb(227 199 149 / 0.3); }
+.edition:has(:focus-visible) .edition-art { outline: 2px solid var(--ink); outline-offset: 4px; }
 
 /* Ask for cards */
 .ask { position: fixed; inset: 0 0 0 auto; z-index: 10; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; width: min(var(--panel), 100vw); background: rgb(4 5 7 / 0.86); backdrop-filter: blur(22px); border-left: 1px solid var(--line); animation: slide 0.25s cubic-bezier(0.2, 0.8, 0.2, 1); }
