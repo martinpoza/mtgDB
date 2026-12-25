@@ -17,8 +17,9 @@ export interface PanelProps {
 }
 
 /** What can be done with the collection besides looking at it. Each row opens in place. */
-export function Extras({ stats, currency, version, onChanged, onFind, onGot }: PanelProps & {
+export function Extras({ stats, currency, version, onChanged, onCards, onFind, onGot }: PanelProps & {
   stats: Stats
+  onCards: () => void // the phone added some
   onFind: (name: string) => void
   onGot: (card: NameMatch, draft: Partial<Draft>, wish: Wish) => void
 }) {
@@ -45,7 +46,7 @@ export function Extras({ stats, currency, version, onChanged, onFind, onGot }: P
     { name: 'Trades', about: 'Spare copies, and whether a trade is fair', panel: () => <TradesPanel {...props} /> },
     { name: 'Sets', about: 'How much of each one you have', panel: () => <SetsPanel {...props} unconfirmed={stats.unconfirmed} /> },
     { name: 'Backups', about: 'Copies of your collection, to go back to', panel: () => <BackupsPanel {...props} /> },
-    { name: 'On your phone', about: 'Use mtgDB away from your PC', panel: () => <PhonePanel /> },
+    { name: 'On your phone', about: 'Scan cards with its camera', panel: () => <PhonePanel onCards={onCards} /> },
   ]
 
   return (

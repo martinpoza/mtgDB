@@ -13,6 +13,8 @@ export interface Entry {
   location: string
   deck_id: number | null
   deck: string | null
+  commander: number // of its deck
+  can_lead: number
   confirmed: number
   notes: string
   paid: number // euros, for paid_copies together
@@ -82,12 +84,13 @@ export interface Summary {
   usd: number
   unconfirmed: number
   colors: Record<string, number>
-  covers: string[] // images of the most valuable cards
+  covers: string[] // images of the commander and the most valuable cards
 }
 
 export interface Deck extends Summary {
   id: number
   name: string
+  commanders: string[] // oracle ids: one, or two partners
 }
 
 /** An official preconstructed deck. */
@@ -232,6 +235,15 @@ export interface Session {
   local: boolean // on the PC itself
   signed_in: boolean
   password_set: boolean
+}
+
+export interface Phone {
+  installed: boolean
+  running: boolean
+  phones: { name: string; online: boolean }[]
+  address: string | null
+  code: string | null // a picture
+  cards: number // in the collection
 }
 
 export interface Access {

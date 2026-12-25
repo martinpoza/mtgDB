@@ -181,7 +181,7 @@ function DeckActions({ deck, version, onAdd, onImport, onEditions, onSelect, onC
       )}
       {error && <p className="error" role="alert">{error}</p>}
     </div>
-    {analysing && deck.cards > 0 && <DeckAnalysis deck={deck.id} version={version} />}
+    {analysing && deck.cards > 0 && <DeckAnalysis deck={deck.id} version={version} onChanged={onChanged} />}
     </>
   )
 }

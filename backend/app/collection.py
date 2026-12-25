@@ -13,6 +13,11 @@ def unit_price(currency: str) -> str:
     )
 
 
+FRONT = "substr(c.type_line, 1, instr(c.type_line || ' // ', ' // ') - 1)"
+CAN_LEAD = (f"(({FRONT} LIKE '%Legendary%' AND ({FRONT} LIKE '%Creature%' OR {FRONT} LIKE '%Vehicle%' "
+            f"OR {FRONT} LIKE '%Spacecraft%')) OR {FRONT} LIKE '%Background%' "
+            "OR c.oracle_text LIKE '%can be your commander%')")
+
 ENTRY = f"""
 SELECT e.id, e.card_id, e.quantity, e.finish, e.condition, e.lang, e.location,
        e.confirmed, e.notes, e.added_at, e.paid, e.paid_copies,
@@ -20,7 +25,8 @@ SELECT e.id, e.card_id, e.quantity, e.finish, e.condition, e.lang, e.location,
        c.rarity, c.type_line, c.mana_cost, c.colors, c.finishes, c.scryfall_uri, c.artist,
        CASE WHEN e.lang = 'es' THEN COALESCE(c.image_es, c.image) ELSE c.image END AS image,
        {unit_price('eur')} AS eur, {unit_price('usd')} AS usd,
-       e.deck_id, d.name AS deck
+       e.deck_id, d.name AS deck,
+       COALESCE(instr(d.commander, c.oracle_id) > 0, 0) AS commander, {CAN_LEAD} AS can_lead
 FROM collection e JOIN cards c ON c.id = e.card_id LEFT JOIN decks d ON d.id = e.deck_id
 """
 
@@ -92,8 +98,10 @@ def search(conn, filters: dict, sort="added", limit=60, offset=0) -> dict:
         f"LEFT JOIN decks d ON d.id = e.deck_id {condition} "
         "GROUP BY d.id ORDER BY d.id IS NULL, d.name", args
     ).fetchall()
+    # A deck starts with its commander, and then the partner.
+    first = "commander DESC, instr(d.commander, c.oracle_id), " if filters.get("deck") else ""
     items = conn.execute(
-        f"{ENTRY} {condition} ORDER BY {SORTS[sort]} LIMIT ? OFFSET ?", [*args, limit, offset]
+        f"{ENTRY} {condition} ORDER BY {first}{SORTS[sort]} LIMIT ? OFFSET ?", [*args, limit, offset]
     ).fetchall()
     featured = None
     if offset == 0:  # The most valuable match illustrates the page.
@@ -224,8 +232,8 @@ def deck_id(conn: sqlite3.Connection, name: str) -> int | None:
     return conn.execute("SELECT id FROM decks WHERE name = ?", (name.strip(),)).fetchone()["id"]
 
 
-def summary(conn: sqlite3.Connection, condition: str = "", args: tuple = ()) -> dict:
-    """Totals of part of the collection, with its three most valuable cards to illustrate it."""
+def summary(conn: sqlite3.Connection, condition: str = "", args: tuple = (), commander: str = "") -> dict:
+    """Totals of part of the collection, and three cards to illustrate it: the commander and the most valuable."""
     source = f"FROM collection e JOIN cards c ON c.id = e.card_id {condition}"
     totals = conn.execute(
         "SELECT COALESCE(SUM(e.quantity), 0) AS cards, "
@@ -237,7 +245,8 @@ def summary(conn: sqlite3.Connection, condition: str = "", args: tuple = ()) -> 
         f"COALESCE(SUM(e.quantity * (length(c.colors) > 1)), 0) AS M {source}", args).fetchone()
     covers = conn.execute(
         f"SELECT c.image, MAX({unit_price('eur')}) AS price {source} "
-        "GROUP BY c.oracle_id HAVING c.image IS NOT NULL ORDER BY price DESC NULLS LAST LIMIT 3", args)
+        "GROUP BY c.oracle_id HAVING c.image IS NOT NULL "
+        "ORDER BY instr(?, c.oracle_id) > 0 DESC, price DESC NULLS LAST LIMIT 3", (*args, commander))
     result = dict(totals)
     return {
         "colors": {c: result.pop(c) for c in "WUBRGCM"},
@@ -246,9 +255,17 @@ def summary(conn: sqlite3.Connection, condition: str = "", args: tuple = ()) -> 
     }
 
 
+def commanders(conn: sqlite3.Connection, deck: sqlite3.Row) -> list[str]:
+    """Those chosen that are still in the deck."""
+    return [id for id in deck["commander"].split(",") if id and conn.execute(
+        "SELECT 1 FROM collection e JOIN cards c ON c.id = e.card_id WHERE e.deck_id = ? AND c.oracle_id = ?",
+        (deck["id"], id)).fetchone()]
+
+
 def decks(conn: sqlite3.Connection) -> list[dict]:
-    rows = conn.execute("SELECT id, name FROM decks ORDER BY name COLLATE NOCASE").fetchall()
-    return [{**dict(d), **summary(conn, "WHERE e.deck_id = ?", (d["id"],))} for d in rows]
+    rows = conn.execute("SELECT id, name, commander FROM decks ORDER BY name COLLATE NOCASE").fetchall()
+    return [{"id": d["id"], "name": d["name"], "commanders": commanders(conn, d),
+             **summary(conn, "WHERE e.deck_id = ?", (d["id"],), d["commander"])} for d in rows]
 
 
 def delete_deck(conn: sqlite3.Connection, id: int) -> bool:

@@ -16,6 +16,7 @@ import { Hero } from './Hero'
 import { ImportDialog } from './ImportDialog'
 import { ManaFilter } from './ManaFilter'
 import { MoveMenu } from './MoveMenu'
+import { PhoneDialog } from './PhonePanel'
 import { PreconDialog } from './PreconDialog'
 import { ScanDialog } from './ScanDialog'
 import { SelectionBar, type Action, type Picked } from './SelectionBar'
@@ -24,6 +25,7 @@ import { fulfil } from './WishlistPanel'
 const NO_FILTERS = { q: '', color: '', rarity: '', set_code: '', location: '', unconfirmed: false }
 const PAGE_SIZE = 60
 const MAX_PAGE = 200 // the server gives no more at once
+const ON_PC = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
 
 export function App() {
   const [filters, setFilters] = useState(NO_FILTERS)
@@ -40,7 +42,9 @@ export function App() {
   const [adding, setAdding] = useState<{ card?: NameMatch; draft: Partial<Draft>; wish?: Wish } | null>(null)
   const [importing, setImporting] = useState<string | null>(null) // name of the deck, '' for singles
   const [changingEditions, setChangingEditions] = useState(false)
-  const [scanning, setScanning] = useState<string | null>(null) // name of the deck, '' for singles
+  // Name of the deck, '' for singles. The code for phones opens the scanner with ?scan=
+  const [scanning, setScanning] = useState<string | null>(() => new URLSearchParams(location.search).get('scan'))
+  const [withPhone, setWithPhone] = useState<string | null>(null) // the same, on the phone
   const [addingPrecon, setAddingPrecon] = useState(false)
   const [selecting, setSelecting] = useState<Action | null>(null)
   const [picked, setPicked] = useState<Picked>(new Map())
@@ -162,6 +166,15 @@ export function App() {
     } else filter({ q })
   }
 
+  // Once open, reloading the page should not open it again.
+  useEffect(() => { if (location.search) window.history.replaceState(null, '', location.pathname) }, [])
+
+  // Shows the cards added meanwhile from another device.
+  useEffect(() => {
+    addEventListener('focus', reload)
+    return () => removeEventListener('focus', reload)
+  }, [reload])
+
   function changed(text: string) {
     setMessage(text)
     reload()
@@ -225,7 +238,7 @@ export function App() {
           <Collections stats={stats} currency={currency} opened={opened} searching={!!filters.q} loaded={!!page}
             onOpen={open} onChanged={reload} onAdd={(deck) => setAdding({ draft: { deck } })} onImport={setImporting}
             onEditions={() => setChangingEditions(true)} onPrecon={() => setAddingPrecon(true)}
-            version={version} onScan={() => setScanning('')} onSelect={select}>
+            version={version} onScan={() => (ON_PC ? setWithPhone('') : setScanning(''))} onSelect={select}>
             <search className="filters">
               <ManaFilter counts={shown?.colors} value={filters.color} onChange={(color) => filter({ color })} />
               <div className="selects">
@@ -288,6 +301,7 @@ export function App() {
                       </span>
                       <span className="price">{!entry.confirmed && entry[currency] !== null && '~'}{money(entry[currency], currency)}</span>
                     </span>
+                    {!!entry.commander && <span className="tag">Commander</span>}
                     <small>{[
                       CONDITIONS[entry.condition], entry.finish !== 'nonfoil' && FINISHES[entry.finish], entry.location,
                     ].filter(Boolean).join(', ')}</small>
@@ -309,7 +323,7 @@ export function App() {
           </Collections>
         )}
         {stats && ready && (
-          <Extras stats={stats} currency={currency} version={version} onChanged={changed} onFind={search}
+          <Extras stats={stats} currency={currency} version={version} onChanged={changed} onCards={reload} onFind={search}
             onGot={(card, draft, wish) => setAdding({ card, draft, wish })} />
         )}
 
@@ -333,6 +347,7 @@ export function App() {
       {adding && <AddDialog currency={currency} locations={stats?.locations ?? []} decks={decks}
         initial={adding}
         onScan={adding.wish ? undefined : (deck) => { setAdding(null); setScanning(deck) }}
+        onPhone={ON_PC ? (deck) => { setAdding(null); setWithPhone(deck) } : undefined}
         onPaste={(deck) => { setAdding(null); setImporting(deck) }}
         onAdded={async (copies) => {
           if (adding.wish) {
@@ -346,7 +361,9 @@ export function App() {
         list={opened === 'all' ? 'your collection' : opened === '0' ? 'your singles'
           : decks.find((d) => String(d.id) === opened)?.name ?? ''}
         onChanged={(text) => { setChangingEditions(false); changed(text) }} />}
-      {scanning !== null && <ScanDialog decks={decks} initialDeck={scanning} currency={currency} onClose={() => setScanning(null)}
+      {withPhone !== null && <PhoneDialog deck={withPhone} onCards={reload} onClose={() => setWithPhone(null)} />}
+      {scanning !== null && ready && stats && <ScanDialog decks={decks} currency={currency}
+        initialDeck={decks.some((d) => d.name === scanning) ? scanning : ''} onClose={() => setScanning(null)}
         onAdded={(text) => { setScanning(null); changed(text) }} />}
       {addingPrecon && <PreconDialog decks={decks} currency={currency} onClose={() => setAddingPrecon(false)}
         onAdded={(text, deck) => { setAddingPrecon(false); changed(text); open(String(deck)) }} />}
@@ -357,7 +374,7 @@ export function App() {
         onDone={(text) => { select(null); changed(text) }} />}
       {message && <p className="toast" role="status">{message}</p>}
       {editing && <EditDialog key={editing.id} entry={editing} currency={currency}
-        locations={stats?.locations ?? []} decks={decks} onClose={() => setEditing(null)}
+        locations={stats?.locations ?? []} decks={decks} onClose={() => setEditing(null)} onCommander={reload}
         onSaved={() => { setEditing(null); reload() }} />}
     </div>
   )

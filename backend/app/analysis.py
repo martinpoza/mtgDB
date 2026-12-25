@@ -4,6 +4,7 @@ import re
 import sqlite3
 
 from . import importer
+from .collection import CAN_LEAD, commanders
 from .market import cheapest
 
 FORMATS = {
@@ -21,19 +22,13 @@ def _cards(conn: sqlite3.Connection, deck_id: int) -> list[dict]:
     return [dict(r) for r in conn.execute(
         "SELECT c.oracle_id, MAX(c.name) AS name, MAX(c.type_line) AS type_line, MAX(c.mana_cost) AS mana_cost, "
         "MAX(c.cmc) AS cmc, MAX(c.oracle_text) AS oracle_text, MAX(c.formats) AS formats, "
-        "MAX(c.color_identity) AS identity, SUM(e.quantity) AS copies "
+        f"MAX(c.color_identity) AS identity, MAX({CAN_LEAD}) AS can_lead, SUM(e.quantity) AS copies "
         "FROM collection e JOIN cards c ON c.id = e.card_id WHERE e.deck_id = ? "
         "GROUP BY c.oracle_id ORDER BY c.name COLLATE NOCASE", (deck_id,))]
 
 
 def _front(card: dict) -> str:
     return card["type_line"].split(" // ")[0]
-
-
-def _can_lead(card: dict) -> bool:
-    front = _front(card)
-    return ("Legendary" in front and ("Creature" in front or "Vehicle" in front or "Spacecraft" in front)
-            or "can be your commander" in card["oracle_text"] or "Background" in front)
 
 
 def _copies_allowed(card: dict, usual: int) -> float:
@@ -88,7 +83,7 @@ def analyse(conn: sqlite3.Connection, deck_id: int) -> dict | None:
     if not deck:
         return None
     cards = _cards(conn, deck_id)
-    leaders = [c for c in deck["commander"].split(",") if any(c == card["oracle_id"] for card in cards)]
+    leaders = commanders(conn, deck)
     spells = [c for c in cards if "Land" not in _front(c)]
     curve = [0] * 8
     for c in spells:
@@ -111,7 +106,7 @@ def analyse(conn: sqlite3.Connection, deck_id: int) -> dict | None:
         "types": [{"name": t, "cards": n} for t, n in types.items() if n],
         "colors": [{"color": c, "needs": needs[c], "makes": makes[c]} for c in "WUBRG" if needs[c]],
         "commander": leaders,
-        "candidates": [{"oracle_id": c["oracle_id"], "name": c["name"]} for c in cards if _can_lead(c)],
+        "candidates": [{"oracle_id": c["oracle_id"], "name": c["name"]} for c in cards if c["can_lead"]],
         "formats": [_legality(cards, code, leaders) for code in FORMATS] if cards else [],
     }
 

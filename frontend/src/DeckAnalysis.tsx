@@ -4,16 +4,16 @@ import { useLoad } from './useLoad'
 const COLORS: Record<string, string> = { W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green' }
 
 /** What a deck is made of, and where it can be played. */
-export function DeckAnalysis({ deck, version }: { deck: number; version: number }) {
+export function DeckAnalysis({ deck, version, onChanged }: { deck: number; version: number; onChanged: () => void }) {
   const { data, error, send } = useLoad<Analysis>(`/decks/${deck}/analysis`, version)
   if (!data) return error ? <p className="error" role="alert">{error}</p> : <p role="status">Looking at the deck…</p>
   const top = Math.max(...data.curve, 1)
 
-  function lead(at: number, id: string) {
+  async function lead(at: number, id: string) {
     const next = [...data!.commander]
     if (id) next[at] = id
     else next.splice(at, 1)
-    send(`/decks/${deck}/commander`, 'PUT', { oracle_ids: [...new Set(next)] })
+    if (await send(`/decks/${deck}/commander`, 'PUT', { oracle_ids: [...new Set(next)] })) onChanged()
   }
 
   return (

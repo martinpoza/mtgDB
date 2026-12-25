@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import access, analysis, ask, backup, catalog, collection, db, housekeeping, importer, market, precons, prices, scan
+from . import access, analysis, ask, backup, catalog, collection, db, housekeeping, importer, market, phone, precons, prices, scan
 from .text import normalize
 
 # "function" saves before answering, so the page can ask for the new totals at once.
@@ -705,6 +705,26 @@ def remove_password(conn: Conn):
 def sign_device_out(conn: Conn, device_id: int):
     conn.execute("DELETE FROM sessions WHERE rowid = ?", (device_id,))
     return devices(conn)
+
+
+def own_port(request: Request) -> int:
+    return request.scope["server"][1]
+
+
+@app.get("/api/phone", dependencies=[Depends(only_here)])
+def phone_state(conn: Conn, request: Request, deck: str = Query("", max_length=100)):
+    cards = conn.execute("SELECT COALESCE(SUM(quantity), 0) AS n FROM collection").fetchone()["n"]
+    return phone.state(own_port(request), deck) | {"cards": cards}
+
+
+@app.post("/api/phone", dependencies=[Depends(only_here)])
+def connect_phone(conn: Conn, request: Request):
+    if not access.password_set(conn):
+        raise HTTPException(409, "First choose a password")
+    try:
+        return {"link": phone.connect(own_port(request))}
+    except phone.Failed as error:
+        raise HTTPException(502, str(error)) from error
 
 
 NO_PRECONS = "The precon decks could not be downloaded. Check your internet connection and try again."

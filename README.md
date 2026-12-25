@@ -8,6 +8,7 @@ Catalog for a Magic: The Gathering collection. It runs on your own PC and uses c
 - Records quantity, edition, finish, condition, language, location and notes.
 - Lets you add a card by name only and settle its exact edition later.
 - Keeps your decks: create them empty, fill them card by card or from a list, and move cards with the arrow under each one.
+- Tags the commander of a deck, or two partners, and shows it first.
 - Moves or removes several cards at once, from any deck or list.
 - Changes the edition of a whole deck at once: choose a set and check the result before saving.
 - Adds official preconstructed decks: search one by name and all its cards are added with their exact edition.
@@ -57,15 +58,11 @@ The same card twice in a row is not added again by itself: press **One more copy
 
 mtgDB stays on your PC, which has to be on. [Tailscale](https://tailscale.com) connects your own devices privately, and is free for personal use.
 
-1. In mtgDB, open **On your phone** and choose a password.
-2. Install Tailscale on the PC and on the phone, with the same account.
-3. On the PC, run this once:
+In mtgDB, open **On your phone** and follow the steps, which tick themselves off: choose a password, install Tailscale on the PC and on the phone with the same account, and press **Connect**.
 
-```powershell
-tailscale serve --bg 8000
-```
+From then on, press **Add cards**, **Scan with my phone**, and point the phone's camera at the code. The scanner opens, and the cards appear on the PC.
 
-4. Open the address it gives you on the phone, and add it to the home screen.
+**Connect** runs `tailscale serve --bg 8000`. To undo it, run `tailscale serve reset`.
 
 mtgDB only listens on your PC. Anything that comes from another device needs the password, and only a hash of it is stored. Do not use `tailscale funnel`, which would open the address to the whole internet.
 

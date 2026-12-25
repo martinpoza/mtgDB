@@ -66,3 +66,23 @@ def test_the_price_of_a_deck_is_shared(client):  # noqa: F811
     entries = client.get("/api/collection", params={"deck": deck}).json()["items"]
     assert {e["card_id"]: (e["paid"], e["paid_copies"]) for e in entries} == {"boss": (8, 1), "elf": (2, 1)}
     assert client.get(f"/api/decks/{deck}/analysis").json()["commander"] == ["oracle-Boss"]
+
+
+def test_the_commander_goes_first_in_its_deck(client):  # noqa: F811
+    deck = fill(client)
+    first = lambda **params: client.get("/api/collection", params=params).json()["items"][0]  # noqa: E731
+    before = client.get("/api/collection", params={"deck": deck}).json()["items"]
+    assert before[0]["name"] == "Rats" and not any(e["commander"] for e in before)
+    assert [e["name"] for e in before if e["can_lead"]] == ["Boss"]
+    client.put(f"/api/decks/{deck}/commander", json={"oracle_ids": ["oracle-Boss"]})
+    for sort in ("added", "name", "price", "price_usd", "set", "quantity"):
+        assert first(deck=deck, sort=sort)["name"] == "Boss"
+    assert first()["name"] == "Rats"  # Among all the cards, the usual order.
+    client.put(f"/api/decks/{deck}/commander", json={"oracle_ids": ["oracle-Rats", "oracle-Boss"]})
+    found = client.get("/api/collection", params={"deck": deck, "sort": "name"}).json()["items"]
+    assert [(e["name"], e["commander"]) for e in found[:3]] == [("Rats", 1), ("Boss", 1), ("Elf", 0)]
+    rats = found[0]
+    client.patch(f"/api/collection/{rats['id']}", json={"deck": ""})  # Out of the deck, it leads nothing.
+    [stats] = client.get("/api/collection/stats").json()["decks"]
+    assert stats["commanders"] == ["oracle-Boss"]
+    assert not first(deck=0)["commander"]

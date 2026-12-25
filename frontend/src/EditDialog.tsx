@@ -1,14 +1,16 @@
 import { useState, type FormEvent } from 'react'
 import { api, type Currency, type Deck, type Entry } from './api'
 import { CardForm, type Draft } from './CardForm'
+import { CommanderChoice } from './CommanderChoice'
 import { Dialog } from './Dialog'
 import { PriceHistory } from './PriceHistory'
 
-export function EditDialog({ entry, currency, locations, decks, onSaved, onClose }: {
+export function EditDialog({ entry, currency, locations, decks, onCommander, onSaved, onClose }: {
   entry: Entry
   currency: Currency
   locations: string[]
   decks: Deck[]
+  onCommander: () => void
   onSaved: () => void
   onClose: () => void
 }) {
@@ -24,6 +26,7 @@ export function EditDialog({ entry, currency, locations, decks, onSaved, onClose
     notes: entry.notes,
     paid,
   })
+  const [chosen, setChosen] = useState('') // what was just done with the commander
   const [error, setError] = useState('')
   const [removing, setRemoving] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -57,6 +60,8 @@ export function EditDialog({ entry, currency, locations, decks, onSaved, onClose
           {entry.name_es && `${entry.name_es}. `}{entry.type_line}{' '}
           <a href={entry.scryfall_uri} target="_blank" rel="noreferrer">View on Scryfall</a>
         </p>
+        {chosen ? <p className="success" role="status">{chosen}</p>
+          : <CommanderChoice entry={entry} decks={decks} onDone={(text) => { setChosen(text); onCommander() }} />}
         <CardForm oracleId={entry.oracle_id} draft={draft} onChange={setDraft}
           currency={currency} locations={locations} decks={decks} entry={entry} image={entry.image} />
         {!!entry.confirmed && <PriceHistory entry={entry} currency={currency} />}

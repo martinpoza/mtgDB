@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, type Deck, type Entry } from './api'
+import { CommanderChoice } from './CommanderChoice'
 
 export const Arrow = () => (
   <svg className="arrow" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
@@ -61,6 +62,7 @@ export function MoveMenu({ entry, decks, onMoved }: {
       </button>
       {open && (
         <div className={right ? 'move-menu right' : 'move-menu'} ref={menu}>
+          <CommanderChoice entry={entry} decks={decks} onDone={(text) => { setOpen(false); onMoved(text) }} />
           {entry.quantity > 1 && (
             <label>Copies to move, of {entry.quantity}
               <input type="number" min={1} max={entry.quantity} value={copies || ''}

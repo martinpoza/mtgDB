@@ -8,13 +8,14 @@ const EMPTY: Draft = {
   card_id: null, quantity: 1, finish: 'nonfoil', condition: 'NM', lang: 'en', location: '', deck: '', notes: '', paid: '',
 }
 
-export function AddDialog({ currency, locations, decks, initial, onAdded, onScan, onPaste, onClose }: {
+export function AddDialog({ currency, locations, decks, initial, onAdded, onScan, onPhone, onPaste, onClose }: {
   currency: Currency
   locations: string[]
   decks: Deck[]
   initial?: { card?: NameMatch; draft: Partial<Draft> }
   onAdded: (copies: number) => void
   onScan?: (deck: string) => void
+  onPhone?: (deck: string) => void
   onPaste?: (deck: string) => void
   onClose: () => void
 }) {
@@ -63,7 +64,8 @@ export function AddDialog({ currency, locations, decks, initial, onAdded, onScan
       <form onSubmit={save}>
         {onScan && !card && (
           <div className="scan-offer">
-            <button type="button" className="primary" onClick={() => onScan(draft.deck)}>Scan with the camera</button>
+            {onPhone && <button type="button" className="primary" onClick={() => onPhone(draft.deck)}>Scan with my phone</button>}
+            <button type="button" className="primary" onClick={() => onScan(draft.deck)}>{onPhone ? 'Use this PC’s camera' : 'Scan with the camera'}</button>
             {onPaste && <button type="button" className="primary" onClick={() => onPaste(draft.deck)}>Paste a list</button>}
             <span>or write the name</span>
           </div>
