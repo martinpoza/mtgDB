@@ -227,6 +227,8 @@ code { display: block; width: fit-content; max-width: 100%; overflow-x: auto; pa
 .formats details ul { display: grid; gap: 0.5rem; padding-bottom: 0.9rem; }
 
 /* Scanner */
+.scan-offer { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; color: var(--soft); }
+.scan-offer .primary { color: var(--ink); }
 .camera { position: relative; overflow: hidden; border-radius: 0.5rem; background: #000; }
 .camera video { display: block; width: 100%; min-height: 12rem; }
 .camera .frame { position: absolute; inset: 0; margin: auto; height: 86%; max-width: 92%; aspect-ratio: 63 / 88; border: 1px solid var(--gold); border-radius: 0.75rem; box-shadow: 0 0 0 100rem rgb(0 0 0 / 0.5); }

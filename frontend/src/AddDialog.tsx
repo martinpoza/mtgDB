@@ -8,12 +8,13 @@ const EMPTY: Draft = {
   card_id: null, quantity: 1, finish: 'nonfoil', condition: 'NM', lang: 'en', location: '', deck: '', notes: '', paid: '',
 }
 
-export function AddDialog({ currency, locations, decks, initial, onAdded, onClose }: {
+export function AddDialog({ currency, locations, decks, initial, onAdded, onScan, onClose }: {
   currency: Currency
   locations: string[]
   decks: Deck[]
   initial?: { card?: NameMatch; draft: Partial<Draft> }
   onAdded: (copies: number) => void
+  onScan?: (deck: string) => void
   onClose: () => void
 }) {
   const [round, setRound] = useState(0) // a new one empties the search
@@ -59,6 +60,12 @@ export function AddDialog({ currency, locations, decks, initial, onAdded, onClos
   return (
     <Dialog title="Add cards" onClose={onClose}>
       <form onSubmit={save}>
+        {onScan && !card && (
+          <div className="scan-offer">
+            <button type="button" className="primary" onClick={() => onScan(draft.deck)}>Scan with the camera</button>
+            <span>or write the name</span>
+          </div>
+        )}
         <NameSearch key={round} label="Card name, in English or Spanish" autoFocus={round > 0}
           initial={round ? '' : initial?.card?.name} onType={() => setCard(null)} onPick={pick}>
           {message && <p className="success" role="status">{message}</p>}

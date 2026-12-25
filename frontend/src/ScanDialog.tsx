@@ -67,8 +67,9 @@ function saved(): ListedCard[] {
 }
 
 /** Reads cards with the camera or from photos, and adds them all together at the end. */
-export function ScanDialog({ decks, currency, onAdded, onClose }: {
+export function ScanDialog({ decks, initialDeck, currency, onAdded, onClose }: {
   decks: Deck[]
+  initialDeck: string
   currency: Currency
   onAdded: (message: string) => void
   onClose: () => void
@@ -79,7 +80,7 @@ export function ScanDialog({ decks, currency, onAdded, onClose }: {
   const [camera, setCamera] = useState<'starting' | 'on' | 'off'>('starting')
   const [hint, setHint] = useState('')
   const [reading, setReading] = useState('')
-  const [deck, setDeck] = useState('')
+  const [deck, setDeck] = useState(initialDeck)
   const [newDeck, setNewDeck] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)

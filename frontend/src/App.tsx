@@ -39,7 +39,7 @@ export function App() {
   const [adding, setAdding] = useState<{ card?: NameMatch; draft: Partial<Draft>; wish?: Wish } | null>(null)
   const [importing, setImporting] = useState<string | null>(null) // name of the deck, '' for singles
   const [changingEditions, setChangingEditions] = useState(false)
-  const [scanning, setScanning] = useState(false)
+  const [scanning, setScanning] = useState<string | null>(null) // name of the deck, '' for singles
   const [addingPrecon, setAddingPrecon] = useState(false)
   const [message, setMessage] = useState('')
   const [asking, setAsking] = useState(false)
@@ -208,7 +208,7 @@ export function App() {
           <Collections stats={stats} currency={currency} opened={opened} searching={!!filters.q} loaded={!!page}
             onOpen={open} onChanged={reload} onAdd={(deck) => setAdding({ draft: { deck } })} onImport={setImporting}
             onEditions={() => setChangingEditions(true)} onPrecon={() => setAddingPrecon(true)}
-            version={version} onScan={() => setScanning(true)}>
+            version={version} onScan={() => setScanning('')}>
             <search className="filters">
               <ManaFilter counts={shown?.colors} value={filters.color} onChange={(color) => filter({ color })} />
               <div className="selects">
@@ -307,6 +307,7 @@ export function App() {
 
       {adding && <AddDialog currency={currency} locations={stats?.locations ?? []} decks={decks}
         initial={adding}
+        onScan={adding.wish ? undefined : (deck) => { setAdding(null); setScanning(deck) }}
         onAdded={async (copies) => {
           if (adding.wish) {
             await fulfil(adding.wish, copies).catch((e) => setError(e.message))
@@ -319,8 +320,8 @@ export function App() {
         list={opened === 'all' ? 'your collection' : opened === '0' ? 'your singles'
           : decks.find((d) => String(d.id) === opened)?.name ?? ''}
         onChanged={(text) => { setChangingEditions(false); changed(text) }} />}
-      {scanning && <ScanDialog decks={decks} currency={currency} onClose={() => setScanning(false)}
-        onAdded={(text) => { setScanning(false); changed(text) }} />}
+      {scanning !== null && <ScanDialog decks={decks} initialDeck={scanning} currency={currency} onClose={() => setScanning(null)}
+        onAdded={(text) => { setScanning(null); changed(text) }} />}
       {addingPrecon && <PreconDialog decks={decks} currency={currency} onClose={() => setAddingPrecon(false)}
         onAdded={(text, deck) => { setAddingPrecon(false); changed(text); open(String(deck)) }} />}
       {importing !== null && <ImportDialog decks={decks} initialDeck={importing} onClose={() => setImporting(null)}
