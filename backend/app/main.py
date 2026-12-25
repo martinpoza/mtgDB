@@ -258,6 +258,56 @@ def add_entry(conn: Conn, new: NewEntry):
     })
 
 
+class Given(BaseModel):
+    id: int
+    quantity: int = Field(ge=1, le=9999)
+
+
+class Selected(BaseModel):
+    items: list[Given] = Field(min_length=1, max_length=importer.MAX_ROWS)
+
+
+class Move(Selected):
+    deck: str = Field(max_length=100)  # '' is no deck; a new name creates it
+
+
+def owned(conn, wanted: Given) -> dict:
+    entry = collection.get(conn, wanted.id)
+    if not entry or entry["quantity"] < wanted.quantity:
+        raise HTTPException(409, "Some of these cards have changed. Reload the page and choose them again")
+    return entry
+
+
+def take_out(conn, items: list[Given]) -> int:
+    for item in items:
+        entry = owned(conn, item)
+        if entry["quantity"] == item.quantity:
+            conn.execute("DELETE FROM collection WHERE id = ?", (item.id,))
+        else:
+            collection.update(conn, entry, {"quantity": entry["quantity"] - item.quantity})
+    return sum(item.quantity for item in items)
+
+
+@app.post("/api/collection/remove")
+def remove_cards(conn: Conn, body: Selected):
+    """Delete several cards at once. All or nothing, after a backup."""
+    backup.save_if_changed()
+    return {"cards": take_out(conn, body.items)}
+
+
+@app.post("/api/collection/move")
+def move_cards(conn: Conn, body: Move):
+    """Put several cards in a deck, or take them out of theirs. All or nothing."""
+    deck = collection.deck_id(conn, body.deck)
+    moved = 0
+    for item in body.items:
+        entry = owned(conn, item)
+        if entry["deck_id"] != deck:
+            collection.move(conn, entry, deck, item.quantity)
+            moved += item.quantity
+    return {"cards": moved}
+
+
 @app.patch("/api/collection/{entry_id}")
 def edit_entry(conn: Conn, entry_id: int, body: EntryChanges):
     current = collection.get(conn, entry_id)
@@ -537,11 +587,6 @@ def spare_cards(conn: Conn, keep: int = Query(4, ge=0, le=99)):
     return market.spares(conn, keep)
 
 
-class Given(BaseModel):
-    id: int
-    quantity: int = Field(ge=1, le=9999)
-
-
 class Trade(BaseModel):
     give: list[Given] = Field([], max_length=500)
     receive: list[ListedCard] = Field([], max_length=500)
@@ -552,17 +597,10 @@ def make_trade(conn: Conn, body: Trade):
     """Take out the cards given and add the ones received. All or nothing."""
     if not body.give and not body.receive:
         raise HTTPException(422, "The trade is empty")
-    for given in body.give:
-        entry = collection.get(conn, given.id)
-        if not entry or entry["quantity"] < given.quantity:
-            raise HTTPException(409, "You no longer have some of the cards you give")
-        if entry["quantity"] == given.quantity:
-            conn.execute("DELETE FROM collection WHERE id = ?", (given.id,))
-        else:
-            collection.update(conn, entry, {"quantity": entry["quantity"] - given.quantity})
+    given = take_out(conn, body.give)
     for item in body.receive:
         add_entry(conn, NewEntry(**item.model_dump()))
-    return {"given": sum(g.quantity for g in body.give), "received": sum(r.quantity for r in body.receive)}
+    return {"given": given, "received": sum(r.quantity for r in body.receive)}
 
 
 @app.get("/api/sets")

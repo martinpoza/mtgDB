@@ -117,3 +117,29 @@ def test_changes_are_saved_before_answering(client):  # noqa: F811
 
     assert TestClient(spy, base_url="http://localhost", client=("127.0.0.1", 5000)).post("/api/decks", json={"name": "Burn"}).status_code == 201
     assert saved == [1]
+
+
+def test_moving_several_cards_at_once(client):  # noqa: F811
+    bolt = add(client, card_id="bolt-new", quantity=4, deck="Burn")
+    vial = add(client, card_id="aether")
+    there = add(client, card_id="bolt-old", deck="Elves")
+    items = [{"id": bolt["id"], "quantity": 3}, {"id": vial["id"], "quantity": 1}, {"id": there["id"], "quantity": 1}]
+    assert client.post("/api/collection/move", json={"items": items, "deck": "elves"}).json() == {"cards": 4}
+    assert places(client) == {"Burn": 1, "Elves": 5}
+    too_many = {"items": [{"id": vial["id"], "quantity": 1}, {"id": bolt["id"], "quantity": 9}], "deck": "New"}
+    assert client.post("/api/collection/move", json=too_many).status_code == 409
+    assert places(client) == {"Burn": 1, "Elves": 5}  # Nothing changed.
+
+
+def test_removing_several_cards_at_once(client):  # noqa: F811
+    bolt = add(client, card_id="bolt-new", quantity=4, deck="Burn")
+    vial = add(client, card_id="aether")
+    items = [{"id": vial["id"], "quantity": 1}, {"id": bolt["id"], "quantity": 3}]
+    wrong = {"items": [*items, {"id": 999, "quantity": 1}]}
+    assert client.post("/api/collection/remove", json=wrong).status_code == 409
+    assert client.get("/api/collection").json()["cards"] == 5
+    assert client.post("/api/collection/remove", json={"items": items}).json() == {"cards": 4}
+    assert places(client) == {"Burn": 1}
+    copy = client.get("/api/backups").json()[0]
+    client.post(f"/api/backups/{copy['name']}/restore")  # It can be undone.
+    assert client.get("/api/collection").json()["cards"] == 5

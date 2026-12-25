@@ -18,6 +18,7 @@ import { ManaFilter } from './ManaFilter'
 import { MoveMenu } from './MoveMenu'
 import { PreconDialog } from './PreconDialog'
 import { ScanDialog } from './ScanDialog'
+import { SelectionBar, type Action, type Picked } from './SelectionBar'
 import { fulfil } from './WishlistPanel'
 
 const NO_FILTERS = { q: '', color: '', rarity: '', set_code: '', location: '', unconfirmed: false }
@@ -41,6 +42,8 @@ export function App() {
   const [changingEditions, setChangingEditions] = useState(false)
   const [scanning, setScanning] = useState<string | null>(null) // name of the deck, '' for singles
   const [addingPrecon, setAddingPrecon] = useState(false)
+  const [selecting, setSelecting] = useState<Action | null>(null)
+  const [picked, setPicked] = useState<Picked>(new Map())
   const [message, setMessage] = useState('')
   const [asking, setAsking] = useState(false)
   const [editing, setEditing] = useState<Entry | null>(null)
@@ -131,15 +134,29 @@ export function App() {
   const decks = stats?.decks ?? []
   const shown = opened === '0' ? stats?.singles : decks.find((d) => String(d.id) === opened) ?? stats
 
+  function select(action: Action | null) {
+    setSelecting(action)
+    setPicked(new Map())
+  }
+
+  /** Copies 0 leaves the card out. */
+  function pick(entry: Entry, copies: number) {
+    const next = new Map(picked)
+    if (copies) next.set(entry.id, { entry, copies })
+    else next.delete(entry.id)
+    setPicked(next)
+  }
+
   function open(list: Opened) {
     setPage(null)
+    select(null)
     setFilters(NO_FILTERS)
     setOpened(list)
   }
 
-  /** Looks through every card, whichever list was open. */
+  /** Looks through every card, whichever list was open. While choosing cards, only in that list. */
   function search(q: string) {
-    if (q && opened !== 'all') {
+    if (q && opened !== 'all' && !selecting) {
       open('all')
       setFilters({ ...NO_FILTERS, q })
     } else filter({ q })
@@ -208,7 +225,7 @@ export function App() {
           <Collections stats={stats} currency={currency} opened={opened} searching={!!filters.q} loaded={!!page}
             onOpen={open} onChanged={reload} onAdd={(deck) => setAdding({ draft: { deck } })} onImport={setImporting}
             onEditions={() => setChangingEditions(true)} onPrecon={() => setAddingPrecon(true)}
-            version={version} onScan={() => setScanning('')}>
+            version={version} onScan={() => setScanning('')} onSelect={select}>
             <search className="filters">
               <ManaFilter counts={shown?.colors} value={filters.color} onChange={(color) => filter({ color })} />
               <div className="selects">
@@ -255,8 +272,9 @@ export function App() {
 
             <ul className="grid">
               {page?.items.map((entry) => (
-                <li key={entry.id}>
-                  <button className="card" onClick={() => setEditing(entry)}>
+                <li key={entry.id} className={picked.has(entry.id) ? 'picked' : undefined}>
+                  <button className="card" aria-pressed={selecting ? picked.has(entry.id) : undefined}
+                    onClick={() => (selecting ? pick(entry, picked.has(entry.id) ? 0 : entry.quantity) : setEditing(entry))}>
                     <span className={`art ${entry.finish !== 'nonfoil' ? 'foil' : ''}`}>
                       {entry.image ? <img src={entry.image} alt="" loading="lazy" onLoad={markLoaded} /> : entry.name}
                     </span>
@@ -274,7 +292,14 @@ export function App() {
                       CONDITIONS[entry.condition], entry.finish !== 'nonfoil' && FINISHES[entry.finish], entry.location,
                     ].filter(Boolean).join(', ')}</small>
                   </button>
-                  <MoveMenu entry={entry} decks={decks} onMoved={changed} />
+                  {!selecting ? <MoveMenu entry={entry} decks={decks} onMoved={changed} />
+                    : picked.has(entry.id) && entry.quantity > 1 ? (
+                      <label className="copies">Copies, of {entry.quantity}
+                        <input type="number" min={1} max={entry.quantity} value={picked.get(entry.id)!.copies}
+                          onFocus={(e) => e.target.select()}
+                          onChange={(e) => pick(entry, Math.min(Math.max(Math.trunc(e.target.valueAsNumber) || 1, 1), entry.quantity))} />
+                      </label>
+                    ) : <p className="place">{entry.deck ?? 'Single'}</p>}
                 </li>
               ))}
             </ul>
@@ -326,6 +351,9 @@ export function App() {
         onAdded={(text, deck) => { setAddingPrecon(false); changed(text); open(String(deck)) }} />}
       {importing !== null && <ImportDialog decks={decks} initialDeck={importing} onClose={() => setImporting(null)}
         onImported={(text) => { setImporting(null); changed(text) }} />}
+      {selecting && page && <SelectionBar action={selecting} picked={picked} shown={page.items} currency={currency}
+        decks={decks} deck={decks.find((d) => String(d.id) === opened)} onPick={setPicked} onCancel={() => select(null)}
+        onDone={(text) => { select(null); changed(text) }} />}
       {message && <p className="toast" role="status">{message}</p>}
       {editing && <EditDialog key={editing.id} entry={editing} currency={currency}
         locations={stats?.locations ?? []} decks={decks} onClose={() => setEditing(null)}

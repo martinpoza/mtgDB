@@ -8,6 +8,7 @@ Catalog for a Magic: The Gathering collection. It runs on your own PC and uses c
 - Records quantity, edition, finish, condition, language, location and notes.
 - Lets you add a card by name only and settle its exact edition later.
 - Keeps your decks: create them empty, fill them card by card or from a list, and move cards with the arrow under each one.
+- Moves or removes several cards at once, from any deck or list.
 - Changes the edition of a whole deck at once: choose a set and check the result before saving.
 - Adds official preconstructed decks: search one by name and all its cards are added with their exact edition.
 - Imports lists of cards: pasted text ("4 Lightning Bolt (M10) 146"), text files, or CSV files from other apps.

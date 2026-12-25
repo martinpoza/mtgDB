@@ -3,12 +3,13 @@ import { api, money, plural, type Currency, type Deck, type Stats, type Summary 
 import { DeckAnalysis } from './DeckAnalysis'
 import { Dialog } from './Dialog'
 import { Arrow } from './MoveMenu'
+import type { Action } from './SelectionBar'
 
 /** Which list is open: every card, the singles ('0'), or a deck id. */
 export type Opened = string | null
 
 /** One row for all cards, each deck and the singles. The open one shows its list, given as children. */
-export function Collections({ stats, currency, opened, searching, loaded, children, onOpen, onChanged, onAdd, onImport, onEditions, onPrecon, onScan, version }: {
+export function Collections({ stats, currency, opened, searching, loaded, children, onOpen, onChanged, onAdd, onImport, onEditions, onPrecon, onScan, onSelect, version }: {
   stats: Stats
   currency: Currency
   opened: Opened
@@ -22,6 +23,7 @@ export function Collections({ stats, currency, opened, searching, loaded, childr
   onEditions: () => void
   onPrecon: () => void
   onScan: () => void
+  onSelect: (action: Action) => void
   version: number
 }) {
   const [creating, setCreating] = useState(false)
@@ -64,11 +66,20 @@ export function Collections({ stats, currency, opened, searching, loaded, childr
             </button>
             {opened === id && (
               <div className="opened">
-                {!deck && summary.cards > 0 && (
-                  <div className="deck-actions"><button className="flush" onClick={onEditions}>Change editions</button></div>
+                {!deck && (
+                  <div className="deck-actions">
+                    <button className="primary" onClick={() => onAdd('')}>Add cards</button>
+                    {summary.cards > 0 && (
+                      <>
+                        <button onClick={() => onSelect('move')}>Move cards</button>
+                        <button onClick={() => onSelect('remove')}>Remove cards</button>
+                        <button onClick={onEditions}>Change editions</button>
+                      </>
+                    )}
+                  </div>
                 )}
                 {deck && (
-                  <DeckActions deck={deck} version={version} onEditions={onEditions} onAdd={() => onAdd(deck.name)} onImport={() => onImport(deck.name)}
+                  <DeckActions deck={deck} version={version} onEditions={onEditions} onSelect={onSelect} onAdd={() => onAdd(deck.name)} onImport={() => onImport(deck.name)}
                     onChanged={onChanged} onDeleted={() => { onOpen(null); onChanged() }} />
                 )}
                 {deck && !deck.cards
@@ -113,12 +124,13 @@ function CreateDeck({ onCreated, onClose }: { onCreated: (id: number) => void; o
   )
 }
 
-function DeckActions({ deck, version, onAdd, onImport, onEditions, onChanged, onDeleted }: {
+function DeckActions({ deck, version, onAdd, onImport, onEditions, onSelect, onChanged, onDeleted }: {
   deck: Deck
   version: number
   onAdd: () => void
   onImport: () => void
   onEditions: () => void
+  onSelect: (action: Action) => void
   onChanged: () => void
   onDeleted: () => void
 }) {
@@ -158,6 +170,8 @@ function DeckActions({ deck, version, onAdd, onImport, onEditions, onChanged, on
         <>
           <button className="primary" onClick={onAdd}>Add cards</button>
           <button onClick={onImport}>Import a list</button>
+          {deck.cards > 0 && <button onClick={() => onSelect('move')}>Move cards</button>}
+          {deck.cards > 0 && <button onClick={() => onSelect('remove')}>Remove cards</button>}
           {deck.cards > 0 && <button onClick={onEditions}>Change editions</button>}
           {deck.cards > 0 && <button aria-expanded={analysing} onClick={() => setAnalysing(!analysing)}>Analyse</button>}
           <button className="quiet" onClick={() => { setName(deck.name); setMode('rename') }}>Rename</button>
