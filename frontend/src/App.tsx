@@ -333,6 +333,7 @@ export function App() {
       {adding && <AddDialog currency={currency} locations={stats?.locations ?? []} decks={decks}
         initial={adding}
         onScan={adding.wish ? undefined : (deck) => { setAdding(null); setScanning(deck) }}
+        onPaste={(deck) => { setAdding(null); setImporting(deck) }}
         onAdded={async (copies) => {
           if (adding.wish) {
             await fulfil(adding.wish, copies).catch((e) => setError(e.message))

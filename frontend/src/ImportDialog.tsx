@@ -16,6 +16,7 @@ export function ImportDialog({ decks, initialDeck, onImported, onClose }: {
 }) {
   const [text, setText] = useState('')
   const [deck, setDeck] = useState(initialDeck)
+  const [newDeck, setNewDeck] = useState<string | null>(null)
   const [rows, setRows] = useState<ListedCard[] | null>(null)
   const [useSingles, setUseSingles] = useState(true)
   const [paid, setPaid] = useState('')
@@ -25,7 +26,7 @@ export function ImportDialog({ decks, initialDeck, onImported, onClose }: {
   const items = rows?.filter((r) => !r.problem) ?? []
   const problems = rows?.filter((r) => r.problem) ?? []
   const total = items.reduce((sum, r) => sum + r.quantity, 0)
-  const haveSingles = !!deck && items.some((r) => r.singles)
+  const haveSingles = (!!deck || newDeck !== null) && items.some((r) => r.singles)
 
   async function openFile(file: File | undefined) {
     if (!file) return
@@ -49,9 +50,9 @@ export function ImportDialog({ decks, initialDeck, onImported, onClose }: {
       } else {
         const { added, moved } = await api<{ added: number; moved: number }>('/import', 'POST', {
           items, paid: paid === '' ? null : Number(paid), use_singles: haveSingles && useSingles,
-          deck_id: decks.find((d) => d.name === deck)?.id ?? null,
+          new_deck: newDeck ?? '', deck_id: decks.find((d) => d.name === deck)?.id ?? null,
         })
-        const to = deck || 'your singles'
+        const to = newDeck?.trim() || deck || 'your singles'
         onImported([added && `Added ${plural(added, 'new card')} to ${to}.`,
           moved && `Moved ${plural(moved, 'single')} to ${to}.`].filter(Boolean).join(' '))
       }
@@ -66,14 +67,24 @@ export function ImportDialog({ decks, initialDeck, onImported, onClose }: {
     <Dialog title="Import a list" onClose={onClose}>
       <form onSubmit={submit}>
         <label>Add the cards to
-          <select value={deck} onChange={(e) => setDeck(e.target.value)}>
+          <select value={newDeck === null ? deck && `deck:${deck}` : 'new'} onChange={(e) => {
+            setNewDeck(e.target.value === 'new' ? '' : null)
+            setDeck(e.target.value.startsWith('deck:') ? e.target.value.slice(5) : '')
+          }}>
             <option value="">Singles, not in a deck</option>
-            {decks.map((d) => <option key={d.id}>{d.name}</option>)}
+            {decks.map((d) => <option key={d.id} value={`deck:${d.name}`}>{d.name}</option>)}
+            <option value="new">Create a new deck…</option>
           </select>
         </label>
+        {newDeck !== null && (
+          <label>Name of the new deck
+            <input autoFocus required maxLength={100} pattern=".*\S.*" title="Write a name" value={newDeck}
+              onChange={(e) => setNewDeck(e.target.value)} />
+          </label>
+        )}
         {!rows ? (
           <>
-            <label>One card per line, or a CSV from another app
+            <label>One card per line, as copied from Moxfield and other apps, or a CSV
               <textarea data-autofocus required rows={10} maxLength={1_000_000} placeholder={EXAMPLE} value={text}
                 onChange={(e) => setText(e.target.value)} />
             </label>

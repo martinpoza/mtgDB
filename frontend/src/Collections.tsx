@@ -69,6 +69,7 @@ export function Collections({ stats, currency, opened, searching, loaded, childr
                 {!deck && (
                   <div className="deck-actions">
                     <button className="primary" onClick={() => onAdd('')}>Add cards</button>
+                    <button onClick={() => onImport('')}>Import a list</button>
                     {summary.cards > 0 && (
                       <>
                         <button onClick={() => onSelect('move')}>Move cards</button>
