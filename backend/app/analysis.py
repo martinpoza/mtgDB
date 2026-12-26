@@ -22,7 +22,7 @@ def _cards(conn: sqlite3.Connection, deck_id: int) -> list[dict]:
     return [dict(r) for r in conn.execute(
         "SELECT c.oracle_id, MAX(c.name) AS name, MAX(c.type_line) AS type_line, MAX(c.mana_cost) AS mana_cost, "
         "MAX(c.cmc) AS cmc, MAX(c.oracle_text) AS oracle_text, MAX(c.formats) AS formats, "
-        f"MAX(c.color_identity) AS identity, MAX({CAN_LEAD}) AS can_lead, MAX(c.image) AS image, SUM(e.quantity) AS copies "
+        f"MAX(c.color_identity) AS identity, MAX({CAN_LEAD}) AS can_lead, MAX(c.image) AS image, MAX(c.played) AS played, SUM(e.quantity) AS copies "
         "FROM collection e JOIN cards c ON c.id = e.card_id WHERE e.deck_id = ? "
         "GROUP BY c.oracle_id ORDER BY c.name COLLATE NOCASE", (deck_id,))]
 
@@ -48,6 +48,41 @@ def _makes(card: dict) -> set[str]:
         if re.search(r"any (?:one )?(?:color|type)|chosen color|commander's color identity", line):
             found |= set("WUBRG")
     return found
+
+
+def cuts(conn: sqlite3.Connection, deck_id: int, theme: str) -> list[dict]:
+    """The cards of a Commander deck in the order to take them out, each with its reason.
+
+    First what the rules forbid, then what has least to do with the deck and is least played.
+    """
+    deck = conn.execute("SELECT * FROM decks WHERE id = ?", (deck_id,)).fetchone()
+    cards, leaders = _cards(conn, deck_id), commanders(conn, deck)
+    chosen = [c for c in cards if c["oracle_id"] in leaders]
+    allowed = set("".join(c["identity"] for c in chosen)) | {"C"}
+    wrong, rest = [], []
+
+    def about(card: dict) -> bool:
+        text = f"{card['type_line']} {card['oracle_text']}"
+        return bool(theme) and (re.search(rf"\b{theme}(?:s|\b)", text) is not None or "creature type" in text
+                                or "chosen type" in text)
+
+    for c in cards:
+        extra = c["copies"] - _copies_allowed(c, 1)
+        if ",commander," not in c["formats"]:
+            wrong.append({**c, "times": c["copies"], "why": "it is not legal in Commander"})
+        elif chosen and c["identity"] and set(c["identity"]) - allowed:
+            wrong.append({**c, "times": c["copies"], "why": "it is outside the colors of the commander"})
+        elif extra > 0:
+            wrong.append({**c, "times": extra, "why": f"there are {c['copies']} copies and only {c['copies'] - extra} "
+                                                      "is allowed"})
+        elif c["oracle_id"] not in leaders and "Land" not in _front(c):
+            rest.append({**c, "times": 1, "about": about(c)})
+    known = any(c["played"] for c in rest)
+    rest.sort(key=lambda c: (c["about"], -int(c["played"] or 10**6) if known else -c["cmc"], c["name"]))
+    for c in rest:
+        few = "few Commander players use it" if known else f"it costs {c['cmc']:g} mana"
+        c["why"] = few if c["about"] or not theme else f"it is not about {theme[:-1] + 'ves' if theme.endswith('f') else theme + 's'} and {few}"
+    return wrong + rest
 
 
 def _legality(cards: list[dict], code: str, leaders: list[str]) -> dict:

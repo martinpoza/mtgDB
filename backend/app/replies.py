@@ -4,7 +4,7 @@ import re
 import sqlite3
 from collections import Counter
 
-from . import collection
+from . import analysis, collection
 from .finder import CardQuery, find
 
 HELLO = re.compile(
@@ -14,12 +14,20 @@ HELLO = re.compile(
 SUPERLATIVES = {"price_high": "most expensive", "price_low": "cheapest", "newest": "newest", "power": "strongest"}
 
 
-def help_text(conn: sqlite3.Connection) -> str:
+CUT = re.compile(
+    r"\b(?:cut|cuts|cutting|take out|taking out|get rid of|leave out|too many cards|"
+    r"(?:should|would|could|can|to|do) (?:i |you )?(?:remove|drop)(?! (?:an? |all |target )?(?:creature|permanent|artifact|enchantment))|"
+    r"(?:worst|weakest) cards? (?:in|of|from)|quit(?:o|ar|arias?|e)|sac(?:o|ar|arias?)|sobran?|"
+    r"recort(?:o|ar|arias?)|peor(?:es)? cartas? (?:de|del|en))\b")
+SIZE = 100
+
+
+def help_text(conn: sqlite3.Connection, hello: str = "Hello! Ask me about your cards and decks. For example:") -> str:
     decks = [d["name"] for d in collection.decks(conn) if d["cards"]]
     deck = decks[0] if decks else "Elves"
     return "\n".join([
-        "Hello! Ask me about your cards and decks. For example:", "What is my most expensive card?",
-        f"What can I add to my {deck} deck?", f"Who is the commander of {deck}?",
+        hello, "What is my most expensive card?",
+        f"What can I add to my {deck} deck?", f"What should I cut from {deck}?", f"Who is the commander of {deck}?",
         "Red creatures that cost less than 3 mana", "Best commander for dragons"])
 
 
@@ -66,6 +74,44 @@ def _tribe(rows: list[sqlite3.Row]) -> str:
             kinds.update(set(front.split(" — ")[1].split()))
     kind, copies = kinds.most_common(1)[0] if kinds else ("", 0)
     return kind if copies >= 3 and copies * 3 >= creatures else ""
+
+
+def cut(conn: sqlite3.Connection, deck_id: int | None) -> dict:
+    """What to take out of a deck, or of each one with too many cards."""
+    decks = [d for d in collection.decks(conn) if d["cards"]]
+    chosen = [d for d in decks if d["id"] == deck_id] if deck_id else [d for d in decks if d["cards"] > SIZE]
+    if not chosen and len(decks) == 1:
+        chosen = decks
+    if not chosen:
+        return {"text": f"None of your decks has more than {SIZE} cards. Tell me which one you want to cut from, "
+                        "for example: what should I cut from my Elves deck?", "groups": []}
+    lines, groups = [], []
+    for deck in chosen:
+        over = deck["cards"] - SIZE
+        rows = conn.execute("SELECT c.type_line FROM collection e JOIN cards c ON c.id = e.card_id "
+                            "WHERE e.deck_id = ?", (deck["id"],)).fetchall()
+        ranked = analysis.cuts(conn, deck["id"], _tribe(rows))
+        first, left = [], max(over, 1)
+        for card in ranked:
+            if left <= 0:
+                break
+            first.append(card)
+            left -= card["times"]
+        size = f"{over} too many" if over > 0 else "so you do not have to cut any"
+        others = ranked[len(first):len(first) + 5]
+        lines.append(f"{deck['name']} has {deck['cards']} cards, {size}. " + " ".join(
+            f"{'I would cut' if over > 0 else 'The first I would cut is'} {c['name']}: {c['why']}." for c in first))
+        entries = {}
+        for entry in find(conn, CardQuery(deck=deck["id"]), 1000)["items"]:
+            entries.setdefault(entry["oracle_id"], entry)
+        for title, cards in ((f"Cut from {deck['name']}", first), (f"Other options in {deck['name']}", others)):
+            if cards:
+                items = [entries[c["oracle_id"]] for c in cards]
+                groups.append({"title": title, "scope": "collection", "total": len(items), "different": len(items),
+                               "copies": len(items), "eur": 0, "places": [], "items": items})
+    lines.append("I go by the rules, the creature type of the deck and how much each card is played, "
+                 "so keep a card if your plan needs it.")
+    return {"text": "\n".join(lines), "groups": groups}
 
 
 def suit(conn: sqlite3.Connection, query: CardQuery, filtered: bool) -> list[str]:

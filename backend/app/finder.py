@@ -154,7 +154,7 @@ SORTS = {
 }
 
 
-def find(conn: sqlite3.Connection, query: CardQuery) -> dict:
+def find(conn: sqlite3.Connection, query: CardQuery, limit: int = MAX_ITEMS) -> dict:
     """Matching cards. In the collection, one item per entry; otherwise, one per card."""
     if query.scope == "collection":
         where, args = _conditions(query, f"({unit_price('eur')})")
@@ -198,7 +198,7 @@ def find(conn: sqlite3.Connection, query: CardQuery) -> dict:
         f"SELECT COUNT(*) AS total, COUNT(DISTINCT oracle_id) AS different, COALESCE(SUM({copies}), 0) AS copies, "
         f"COALESCE(SUM({copies} * eur), 0) AS eur FROM ({matches})", args).fetchone()
     items = conn.execute(
-        f"SELECT * FROM ({matches}) ORDER BY {SORTS[query.sort]} LIMIT {MAX_ITEMS}", args).fetchall()
+        f"SELECT * FROM ({matches}) ORDER BY {SORTS[query.sort]} LIMIT {limit}", args).fetchall()
     places = conn.execute(
         f"SELECT deck AS name, SUM(quantity) AS cards FROM ({matches}) "
         "GROUP BY deck_id ORDER BY deck IS NULL, deck", args

@@ -664,6 +664,8 @@ def answer(conn: sqlite3.Connection, question: str) -> dict:
     if replies.HELLO.fullmatch(asked):
         return {"text": replies.help_text(conn), "groups": []}
     reader = Reader(conn, question)
+    if replies.CUT.search(asked) and not reader.query.name:
+        return replies.cut(conn, reader.query.deck if (reader.query.deck or 0) > 0 else None)
     if reader.ignored:  # Perhaps a typing mistake: 'vigilence', 'creaturs'.
         known = reader.words.spellings()
         fixes = {w: close[0] for w in reader.ignored if (close := get_close_matches(w, known, 1, 0.8))}
@@ -719,6 +721,9 @@ def answer(conn: sqlite3.Connection, question: str) -> dict:
             if reader.labels and others["total"]:
                 text += " These are the ones that exist."
                 groups = [{"title": "All Magic cards", **others}]
+            elif len(query.words) > 2:  # A sentence, and not a list of filters.
+                return {"text": replies.help_text(conn, "I did not understand that question. I can answer ones like:"),
+                        "groups": []}
     if query.scope == "collection" and any(p["name"] for p in result["places"]):
         text += "\n" + ", ".join(
             f"{p['cards']:,} in {p['name']}" if p["name"] else _count(p['cards'], 'single')

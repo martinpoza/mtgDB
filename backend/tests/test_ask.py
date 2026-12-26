@@ -178,3 +178,38 @@ def test_questions_about_decks(client, conn, monkeypatch):  # noqa: F811
     with conn:
         conn.execute("UPDATE cards SET played = ''")
     assert "most played" not in asked(client, "what can i add to my elves deck")[0]
+
+
+def test_what_to_cut(client, conn, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(ask, "MIN_CARDS", 1)
+    monkeypatch.setattr(ask.replies, "SIZE", 5)
+    extra = {"legalities": {"commander": "legal"}, "color_identity": ["G"], "colors": ["G"]}
+    elf = {**extra, "type_line": "Legendary Creature — Elf"}
+    catalog.import_cards(conn, [
+        card("lord", "Elf Lord", "set", "1", oracle_id="lord", edhrec_rank=9000, **elf),
+        *[card(f"e{n}", f"Elf {n}", "set", f"1{n}", oracle_id=f"e{n}", edhrec_rank=8000 + n, **elf) for n in range(3)],
+        card("known", "Known Spell", "set", "5", oracle_id="known", edhrec_rank=3, **extra),
+        card("rare", "Odd Spell", "set", "6", oracle_id="rare", edhrec_rank=700, **extra)])
+    ask._vocabulary.cache_clear()
+    deck = 0
+    for name in ("lord", "e0", "e1", "e2", "known"):
+        deck = add(client, card_id=name, deck="Green")["deck_id"]
+    client.put(f"/api/decks/{deck}/commander", json={"oracle_ids": ["lord"]})
+    question = "since i have two commander deck with 101 and there can only be 100, which one would you recommend to cut"
+    assert "None of your decks" not in asked(client, "what should i cut from my green deck")[0]
+    odd = add(client, card_id="rare", deck="Green")
+    # The least played that is not an elf, and never the commander.
+    for text in (question, "what should i remove from my green deck", "que carta quito de mi mazo green"):
+        answer, found = asked(client, text)
+        assert "Green has 6 cards, 1 too many. I would cut Odd Spell: it is not about Elves" in answer, answer
+        assert found == ["rare", "known", "e2", "e1", "e0"]
+    # A copy too many goes first.
+    assert client.post("/api/collection/remove", json={"items": [{"id": odd["id"], "quantity": 1}]}).json() == {"cards": 1}
+    add(client, card_id="known", deck="Green")
+    answer, found = asked(client, question)
+    assert "Green has 6 cards, 1 too many." in answer
+    assert "I would cut Known Spell: there are 2 copies and only 1 is allowed." in answer and found[0] == "known"
+    client.post("/api/decks", json={"name": "Other"})
+    monkeypatch.setattr(ask.replies, "SIZE", 50)
+    add(client, card_id="e0", deck="Other")
+    assert "None of your decks has more than 50" in asked(client, question)[0]
