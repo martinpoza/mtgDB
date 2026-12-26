@@ -37,7 +37,11 @@ function setTable() {
         if (last.hello.screen === 'playing' || last.hello.screen === 'setup') return end() // Reloaded: keep the game.
         send('claimHost')
       }],
-      [() => last.hello.host, () => { send('setName', { name: 'You' }); send('lobby') }],
+      [() => last.hello.host, () => {
+        send('setSetting', { key: 'musicVolume', value: '0' }) // The volume button of the table turns it on.
+        send('setName', { name: 'You' })
+        send('lobby')
+      }],
       [() => table(), () => {
         send('setFormat', { format: 'Commander' })
         send('setPlayerCount', { count: keys.length })
@@ -54,7 +58,9 @@ function setTable() {
         send('ready', { ready: true })
         send('start', { spectate: false })
       }],
-      [() => last.hello.screen === 'playing', () => end()],
+      // Forge sends the table once before it says which seat is yours. A page that joins then takes you for a fourth
+      // opponent, and hides the boards of the others.
+      [() => last.hello.screen === 'playing' && last.state?.localPlayers.length, () => end()],
     ]
     socket.onmessage = (event) => {
       const message = JSON.parse(event.data)
@@ -70,28 +76,12 @@ function setTable() {
   })
 }
 
-/** Now and then Forge's page starts without the opponents. Loading it again brings them, and the game goes on. */
-function watchSeats() {
-  let missing = 0
-  const timer = setInterval(() => {
-    const table = document.querySelector('#match:not([hidden])')
-    missing = table && document.querySelectorAll('#opponent .player').length < game.seats.length - 1 ? missing + 1 : 0
-    if (missing < 4) return
-    clearInterval(timer)
-    if (sessionStorage.getItem('mtgdb.reloaded')) return
-    sessionStorage.setItem('mtgdb.reloaded', '1')
-    location.reload()
-  }, 1000)
-  setTimeout(() => clearInterval(timer), 60_000)
-}
-
 document.body.append(note)
 say('Shuffling the decks')
 try {
   await setTable()
   await import('./app.js')
   note.remove()
-  watchSeats()
 } catch (error) {
   say(error.message)
 }

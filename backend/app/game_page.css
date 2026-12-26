@@ -16,3 +16,5 @@
   --accent-glow: #e3c79530;
 }
 #mtgdb-note { position: fixed; inset: 0; z-index: 99; display: grid; place-content: center; margin: 0; padding: 2rem; font: 400 1.75rem/1.4 'Bodoni 72', Didot, Georgia, serif; text-align: center; color: #ece5d8; background: #000; }
+/* Forge can leave the other boards hidden after its view with tabs. Without tabs they are always shown. */
+#opponent:not(.tabbed) > .seat[hidden] { display: grid !important; }

@@ -114,7 +114,12 @@ def stop() -> None:
 def _end(game: _Game) -> None:
     game.stopped = True
     if game.process and game.process.poll() is None:
-        game.process.terminate()
+        if os.name == "nt":
+            # Oracle's "java" only opens the real one, which would stay open without it.
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(game.process.pid)], capture_output=True,
+                           creationflags=subprocess.CREATE_NO_WINDOW)
+        else:
+            game.process.terminate()
         try:
             game.process.wait(10)
         except subprocess.TimeoutExpired:

@@ -92,7 +92,7 @@ The rules and the opponents are the work of [Forge](https://github.com/Card-Forg
 2. Download the latest daily build from the [releases of Forge](https://github.com/Card-Forge/forge/releases). It has to include `forge-gui-web`.
 3. Unpack it in `.mtgdb/forge/app`, inside your user folder. `MTGDB_FORGE_DIR` changes the place of `.mtgdb/forge`.
 
-Games are played on the PC, not on the phone. If Windows asks whether Java may use the network, you can press **Cancel**. The first game with new decks downloads the pictures of their cards. A game ends when you press **End game**, close mtgDB, or leave it closed for half an hour. If the table ever looks wrong, press **Reload table**: the game goes on where it was.
+Games are played on the PC, not on the phone. If Windows asks whether Java may use the network, you can press **Cancel**. The first game with new decks downloads the pictures of their cards. A game ends when you press **End game**, close mtgDB, or leave it closed for half an hour. The music starts off, and the volume button of the table turns it on. If the table ever looks wrong, press **Reload table**: the game goes on where it was.
 
 ## Combos
 
