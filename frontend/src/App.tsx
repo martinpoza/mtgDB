@@ -138,6 +138,9 @@ export function App() {
   const decks = stats?.decks ?? []
   const shown = opened === '0' ? stats?.singles : decks.find((d) => String(d.id) === opened) ?? stats
 
+  const listName = opened === 'all' ? 'your collection' : opened === '0' ? 'your singles'
+    : decks.find((d) => String(d.id) === opened)?.name ?? ''
+
   function select(action: Action | null) {
     setSelecting(action)
     setPicked(new Map())
@@ -204,7 +207,7 @@ export function App() {
       <header className="top">
         <strong className="logo">mtgDB</strong>
         <input type="search" aria-label="Search your collection" placeholder="Search your cards by name, type, deck or note"
-          value={filters.q} onChange={(e) => search(e.target.value)} />
+          value={opened === 'all' || selecting ? filters.q : ''} onChange={(e) => search(e.target.value)} />
         <div className="switch" role="group" aria-label="Currency">
           {(['eur', 'usd'] as const).map((c) => (
             <button key={c} aria-pressed={currency === c} aria-label={c === 'eur' ? 'Euros' : 'Dollars'}
@@ -240,6 +243,8 @@ export function App() {
             onEditions={() => setChangingEditions(true)} onPrecon={() => setAddingPrecon(true)}
             version={version} onScan={() => (ON_PC ? setWithPhone('') : setScanning(''))} onSelect={select}>
             <search className="filters">
+              <input type="search" className="list-search" value={filters.q} onChange={(e) => filter({ q: e.target.value })}
+                aria-label={`Search in ${listName}`} placeholder={`Search in ${listName}`} />
               <ManaFilter counts={shown?.colors} value={filters.color} onChange={(color) => filter({ color })} />
               <div className="selects">
                 <select aria-label="Rarity" value={filters.rarity} onChange={(e) => filter({ rarity: e.target.value })}>
@@ -358,8 +363,7 @@ export function App() {
         }} onClose={() => setAdding(null)} />}
       {changingEditions && !!page?.cards && <EditionsDialog filters={listed().toString()} cards={page.cards}
         filtered={filtered} currency={currency} onClose={() => setChangingEditions(false)}
-        list={opened === 'all' ? 'your collection' : opened === '0' ? 'your singles'
-          : decks.find((d) => String(d.id) === opened)?.name ?? ''}
+        list={listName}
         onChanged={(text) => { setChangingEditions(false); changed(text) }} />}
       {withPhone !== null && <PhoneDialog deck={withPhone} onCards={reload} onClose={() => setWithPhone(null)} />}
       {scanning !== null && ready && stats && <ScanDialog decks={decks} currency={currency}

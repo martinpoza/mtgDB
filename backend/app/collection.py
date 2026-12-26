@@ -56,10 +56,11 @@ def conditions(q="", color="", rarity="", set_code="", location=None, unconfirme
         where.append(
             "(c.oracle_id IN (SELECT oracle_id FROM names WHERE norm LIKE ? ESCAPE '\\')"
             " OR c.type_line LIKE ? ESCAPE '\\' OR e.notes LIKE ? ESCAPE '\\'"
-            " OR d.name LIKE ? ESCAPE '\\')"
+            # Inside a deck, its own name would match every card.
+            + (" OR d.name LIKE ? ESCAPE '\\')" if deck is None else ")")
         )
         # Punctuation alone normalizes to '', which must not match every name.
-        args += [like(normalize(q) or q), *[like(q.strip())] * 3]
+        args += [like(normalize(q) or q), *[like(q.strip())] * (3 if deck is None else 2)]
     if color == "C":
         where.append("c.colors = ''")
     elif color == "M":

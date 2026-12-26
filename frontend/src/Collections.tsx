@@ -41,6 +41,8 @@ export function Collections({ stats, currency, opened, searching, loaded, childr
   const listed = rows.some((r) => r.id === opened)
   useEffect(() => {
     if (opened === null) return
+    // Writing in the search of the list should not move the page.
+    if (document.activeElement?.matches('input') && open.current?.contains(document.activeElement)) return
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches
     open.current?.scrollIntoView({ block: 'start', behavior: still ? 'auto' : 'smooth' })
   }, [opened, searching, loaded, listed])

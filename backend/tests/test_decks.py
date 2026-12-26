@@ -143,3 +143,14 @@ def test_removing_several_cards_at_once(client):  # noqa: F811
     copy = client.get("/api/backups").json()[0]
     client.post(f"/api/backups/{copy['name']}/restore")  # It can be undone.
     assert client.get("/api/collection").json()["cards"] == 5
+
+
+def test_searching_inside_a_deck(client):  # noqa: F811
+    deck = add(client, card_id="bolt-new", deck="Aether deck")["deck_id"]
+    add(client, card_id="aether", deck="Aether deck")
+    add(client, card_id="bolt-old")
+    found = lambda **p: [e["card_id"] for e in client.get("/api/collection", params=p).json()["items"]]  # noqa: E731
+    assert found(q="aether", deck=deck) == ["aether"]  # Not every card, for the name of the deck.
+    assert found(q="bolt", deck=deck) == ["bolt-new"]
+    assert found(q="bolt", deck=0) == ["bolt-old"]
+    assert len(found(q="aether deck")) == 2  # Among all the cards, the deck counts.
