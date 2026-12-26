@@ -95,6 +95,7 @@ def _row(card: dict) -> dict:
         "power": card.get("power") or face.get("power", ""),
         "toughness": card.get("toughness") or face.get("toughness", ""),
         "color_identity": "".join(c for c in "WUBRG" if c in card.get("color_identity", [])) or "C",
+        "played": str(card.get("edhrec_rank") or ""),
         "artist": card.get("artist") or face.get("artist", ""),
     }
     for key in PRICES:

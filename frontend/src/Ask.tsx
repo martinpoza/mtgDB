@@ -8,9 +8,10 @@ interface Message {
 }
 
 const EXAMPLES = [
-  'Give me the cards from the Warhammer edition',
+  'What is my most expensive card?',
+  'Which decks do I have?',
   'Blue uncommon sorceries that cost less than 3 mana',
-  'Creatures with vigilance',
+  'Best commander for dragons',
   'Is Sol Ring in a deck?',
 ]
 const FIRST = 6
@@ -106,7 +107,7 @@ export function Ask({ open, currency, onOpen, onAdd, onClose }: {
       <div className="log" ref={log} role="log">
         {messages.length === 0 && (
           <div className="examples">
-            <p>Describe the cards you want by name, type, color, cost, edition or what they do. In English or Spanish.</p>
+            <p>Ask about your cards and decks, what to add to a deck, or describe the cards you want. In English or Spanish.</p>
             {EXAMPLES.map((e) => <button key={e} onClick={() => send(e)}>{e}</button>)}
           </div>
         )}

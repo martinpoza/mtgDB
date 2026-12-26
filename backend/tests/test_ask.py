@@ -122,3 +122,59 @@ def test_old_databases_get_the_new_columns(tmp_path, monkeypatch):
     assert db.get_meta(conn, "prices_updated_at") is None  # Will refresh and fill them.
     assert db.get_meta(conn, "full_updated_at") == "y"
     conn.close()
+
+
+def test_questions_about_decks(client, conn, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(ask, "MIN_CARDS", 1)
+    legal = {"legalities": {"commander": "legal"}}
+    catalog.import_cards(conn, [
+        card("lord", "Elf Lord", "set", "1", eur="9", type_line="Legendary Creature — Elf", colors=["G"],
+             color_identity=["G"], oracle_id="lord", edhrec_rank=50, **legal),
+        card("queen", "Elf Queen", "set", "2", type_line="Legendary Creature — Elf", colors=["G"],
+             color_identity=["G"], oracle_id="queen", edhrec_rank=20, **legal),
+        card("horn", "Horn", "set", "3", type_line="Artifact", colors=[], color_identity=[],
+             oracle_text="Elf creatures you control get +1/+1.", oracle_id="horn", edhrec_rank=5, **legal),
+        card("dark", "Dark Elf", "set", "4", type_line="Creature — Elf", colors=["B"], color_identity=["B"],
+             oracle_id="dark", edhrec_rank=1, **legal),
+        card("sword", "Sword", "set", "5", type_line="Artifact", colors=[], color_identity=[],
+             oracle_id="sword", edhrec_rank=2, **legal),
+        *[card(f"e{n}", f"Elf {n}", "set", f"1{n}", type_line="Creature — Elf", colors=["G"], color_identity=["G"],
+               oracle_id=f"e{n}", eur="1", **legal) for n in range(3)]])
+    ask._vocabulary.cache_clear()
+    deck = add(client, card_id="lord", deck="Elvessss")["deck_id"]
+    for n in range(3):
+        add(client, card_id=f"e{n}", deck="Elvessss")
+    assert asked(client, "hello")[0].startswith("Hello!") and "Elvessss" in asked(client, "hola")[0]
+    for question in ("what is my most expensive card", "cual es mi carta mas cara"):
+        assert asked(client, question)[0] == "Your most expensive card is Elf Lord: 9.00 euros, in Elvessss."
+    assert "no commander chosen yet" in asked(client, "who is the commander of elvessss")[0]
+    client.put(f"/api/decks/{deck}/commander", json={"oracle_ids": ["lord"]})
+    for question in ("who is the commander of Elvessss?", "commander of my elves deck", "who are my commanders"):
+        assert asked(client, question)[0] == "The commander of Elvessss is Elf Lord."
+    assert asked(client, "cards in my elves deck")[0].startswith("4 cards found. I searched for: deck: Elvessss")
+    # Of its type or about it, in its colors, not in it, and the most played first.
+    for question in ("what can i add to my elves deck", "que cartas puedo meter en elvessss",
+                     "recommend cards for my elves deck", "cards that go well with elf lord"):
+        assert asked(client, question)[1][:2] == ["horn", "queen"], question
+        assert "dark" not in asked(client, question)[1]
+    assert asked(client, "best artifacts for my elves deck")[1] == ["sword", "horn"]
+    assert asked(client, "best commander for elves")[1] == ["queen", "lord"]
+    assert asked(client, "best commander for elves that i own")[1] == ["lord"]
+    assert "Tell me what for" in asked(client, "what do you recommend")[0]
+    add(client, oracle_id="sword")
+    assert asked(client, "cards missing edition")[1] == ["sword"]
+    assert "Tell me what for" in asked(client, "recommend me something")[0]
+    assert asked(client, "what is missing in my elves deck")[1][:2] == ["horn", "queen"]
+    # The best card in a deck is one of its own.
+    text, found = asked(client, "what is the best card in Elvessss")
+    assert text == "These are the most played in Commander in Elvessss." and found[0] == "lord" and len(found) == 4
+    assert "I did not understand: zzgx" in asked(client, "best zzgx for my elves deck")[0]
+    with conn:
+        conn.execute("UPDATE cards SET played = '', oracle_text = 'Untap itself.' WHERE oracle_id = 'sword'")
+    # Few elves, so popular cards follow; 'itself' is not an elf.
+    groups = client.post("/api/ask", json={"question": "what can i add to my elves deck"}).json()["groups"]
+    assert [g["title"] for g in groups] == ["Suggestions", "Popular in these colors"]
+    assert "sword" not in [i["card_id"] for i in groups[0]["items"]]
+    with conn:
+        conn.execute("UPDATE cards SET played = ''")
+    assert "most played" not in asked(client, "what can i add to my elves deck")[0]

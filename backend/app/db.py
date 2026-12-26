@@ -38,7 +38,8 @@ CREATE TABLE IF NOT EXISTS cards (
     power       TEXT NOT NULL DEFAULT '',   -- text, because it can be '*'
     toughness   TEXT NOT NULL DEFAULT '',
     artist      TEXT NOT NULL DEFAULT '',
-    color_identity TEXT NOT NULL DEFAULT ''  -- 'C' is colorless; '' is not known yet
+    color_identity TEXT NOT NULL DEFAULT '', -- 'C' is colorless; '' is not known yet
+    played      TEXT NOT NULL DEFAULT ''    -- place among the most played in Commander: '1' is first
 );
 CREATE INDEX IF NOT EXISTS cards_oracle ON cards(oracle_id);
 CREATE INDEX IF NOT EXISTS cards_set ON cards(set_code, collector_number);
@@ -114,7 +115,7 @@ CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 COLLECTION_KEY = "card_id, finish, condition, lang, location, confirmed, COALESCE(deck_id, 0)"
 
 # Columns added after the first release, for databases created before them.
-NEW_CARD_COLUMNS = ("oracle_text", "keywords", "formats", "power", "toughness", "artist", "color_identity")
+NEW_CARD_COLUMNS = ("oracle_text", "keywords", "formats", "power", "toughness", "artist", "color_identity", "played")
 NEW_COLUMNS = {
     "decks": {"commander": "TEXT NOT NULL DEFAULT ''"},
     "collection": {"paid": "REAL NOT NULL DEFAULT 0", "paid_copies": "INTEGER NOT NULL DEFAULT 0"},

@@ -10,10 +10,11 @@ import sqlite3
 from difflib import get_close_matches
 from functools import lru_cache
 
-from . import collection, db
+from . import collection, db, replies
 from .finder import CardQuery, find, matches_any
 from .text import normalize
 
+FEW = 12  # With fewer suggestions than this, more general ones are added.
 MIN_CARDS = 5  # Words on fewer cards than this are jokes or one-off abilities.
 
 COLORS = {
@@ -83,6 +84,16 @@ SORTS = [
 ]
 SORT_NAMES = {"price_high": "most expensive first", "price_low": "cheapest first",
               "newest": "newest first", "power": "strongest first"}
+# Asks for ideas, and not for a list.
+ADVICE = (r"(?:what|which)(?: \w+){0,2} (?:can|could|should|do) (?:i|you) (?:add|put|include|buy|recommend|suggest|use)|"
+          r"what to (?:add|buy)|recommend\w*|suggest\w*|upgrades?|improve\w*|go(?:es)? (?:well |good )?with|"
+          r"good (?:cards? )?(?=(?:for|in|with)\b)|best|"
+          r"(?:que|cuales)(?: \w+){0,2} (?:puedo|podria|deberia) (?:anadir|meter|poner|comprar|usar)|"
+          r"recom[ie]+nd\w*|sug[ie]+r\w*|mejor(?:ar|es)?")
+# 'For commander' is the format, and 'commander masters' an edition.
+LEADER = (r"(?:(?:that |which |que )?(?:can|could|pueden?) (?:be|ser) (?:(?:my|a|your|the|mi|un) )?)?"
+          r"(?<!in )(?<!for )(?<!en )(?<!para )(?<!legal )(?:commanders?|comandantes?)"
+          r"(?! (?:legends|masters|anthology|collection|decks?|legal|editions?|sets?|\d{4}))")
 JOINERS = {"and", "or", "y", "o", "u", "e"}
 STOP = JOINERS | set("""
 a an the of in on at to for from with that which who whose what where are is be been was it its they them
@@ -90,7 +101,7 @@ this these those there i me my mine we you your do does did have has had having 
 would like want need give show find get see look looking search tell list let please some any all every each
 only just also but how many much there card cards one ones edition editions set sets expansion color colors
 colour colours colored type types kind mana cost costs costing price prices value worth named called name
-name text deck decks mazo mazos baraja barajas belong belongs pertenece pertenecen esten thing things stuff collection page website app database here total altogether pagina aqui says say saying legal format rarity ability abilities effect effects as by if than more less same
+name text deck decks mazo mazos baraja barajas belong belongs pertenece pertenecen esten thing things stuff collection page website app database here total altogether pagina aqui says say saying legal format rarity ability abilities effect effects something anything algo as by if than more less same
 el la los las lo un una unos unas de del al en con sin que cual cuales quien es son sea sean ser esta estan
 hay me mi mis tu tus su sus yo se tengo tienes tiene tienen tengan tenga tener quiero necesito dame da
 muestra muestrame ensename busca buscame encuentra ver por para favor todo toda todos todas algun alguna
@@ -201,6 +212,7 @@ class Reader:
         self.ignored: list[str] = []
         self.notes: list[str] = []
         self.whole_name = ""
+        self.advice = self.leader = False
 
         text = re.sub(r'["“”«»]([^"“”«»]+)["“”«»]', self._quoted, question)
         text = re.sub(r"\+1\s*/\s*\+1", " plusone ", text)
@@ -215,7 +227,26 @@ class Reader:
 
         self._take(HOW_MANY)
         self._deck()
+        owned = re.search(r"\bi (?:already )?(?:own|have)\b|\bmy (?:singles|collection)\b|\bque (?:ya )?tengo\b", self.text)
+        while not self._is_name(self.text) and self._take(ADVICE):
+            self.advice = True
+        if (self.query.deck or 0) > 0 and self._take(
+                r"(?:what|que)(?: \w+){0,3} (?:missing|faltan?)|(?:que )?(?:me|le) faltan?|missing(?! (?:an? )?editions?)"):
+            self.advice = True
+        # 'The best card in my deck' is one it already has.
+        self.inside = bool((self.query.deck or 0) > 0 and re.search(
+            r"\b(?:best|mejor(?:es)?)(?: \w+){0,3} (?:in|of|inside|from|en|de|del)\b", normalize(question))
+            and not re.search(r"\b(?:for|para|add|put|include|buy|anadir|meter|poner|comprar)\b", normalize(question)))
+        if self._take(LEADER):
+            self.leader = self.query.leader = True
+            self.labels.append("can be a commander")
+        if self._take(r"(?:missing|without|no|needs?)(?: an?| the)?(?: confirmed)? editions?|unconfirmed(?: editions?)?|"
+                      r"editions? to (?:check|confirm)|sin (?:confirmar|edicion)"):
+            self.query.unconfirmed = True
+            self.labels.append("edition to check")
         self._scope()
+        if self.advice and not owned and not self.inside:
+            self.query.scope = "all_cards"
         self._location()
         self._amounts()
         self._finish_and_language()
@@ -271,6 +302,8 @@ class Reader:
                 self.query.deck = deck["id"]
                 self.labels.append(f"deck: {deck['name']}")
                 return
+        if self._deck_by_part_of_its_name(near, word):
+            return
         any_deck = rf"(?:in|en) (?:(?:a|any|some|my|the|un|una|algun|alguna|ningun|ninguna|mi|mis) )?{word}"
         if self._take(rf"(?:that |which |que )?(?:are |is |do |does )?(?:not|arent|isnt|no|dont|doesnt)"
                       rf"(?: (?:are|is|esta|estan|esten|belong|pertenecen?))?(?: to| a)? (?:{any_deck}|any {word}|a {word})|"
@@ -282,6 +315,25 @@ class Reader:
                 and self._take(any_deck):
             self.query.deck = -1
             self.labels.append("in a deck")
+
+    def _deck_by_part_of_its_name(self, near: str, word: str) -> bool:
+        """'My slivers deck' when it is called 'Slivers 2024', or a name that can only be a deck."""
+        decks = [(d, normalize(d["name"])) for d in collection.decks(self.conn)]
+        for match in re.finditer(rf"\b(\w{{4,}}) {word}\b|\b{word} (?:(?:de|del|of|called) )?(\w{{4,}})\b", self.text):
+            part = match[1] or match[2]
+            likely = [d for d, name in decks if part not in STOP and any(
+                w.startswith(f) for f in _forms(part) if len(f) > 3 for w in name.split())]
+            if len(likely) == 1 and self._take(rf"{near}{re.escape(match[0])}"):
+                self.query.deck = likely[0]["id"]
+                self.labels.append(f"deck: {likely[0]['name']}")
+                return True
+        for deck, name in decks:
+            if (name and not all(self.words.knows(w) for w in name.split()) and not self._is_name(name)
+                    and self._take(near + re.escape(name))):
+                self.query.deck = deck["id"]
+                self.labels.append(f"deck: {deck['name']}")
+                return True
+        return False
 
     def _location(self):
         rows = self.conn.execute("SELECT DISTINCT location FROM collection WHERE location > ''")
@@ -571,7 +623,46 @@ def _list_decks(conn: sqlite3.Connection) -> str:
     return "\n".join([f"You have {_count(len(decks), 'deck')}.", *lines])
 
 
+def _advise(conn: sqlite3.Connection, reader: Reader) -> dict:
+    """The most played cards that suit what they ask about."""
+    query = reader.query
+    deck = next((d["name"] for d in collection.decks(conn) if d["id"] == query.deck), None)
+    about = deck or (query.name and reader.labels[-1].strip('"').title())
+    filters = [label for label in reader.labels if not label.startswith(("deck: ", '"'))] if about else reader.labels
+    wanted = filters + ([] if reader.inside else replies.suit(conn, query, bool(filters)))
+    if not wanted and not reader.inside:
+        return {"text": "Tell me what for: a deck, a creature type or a card. For example: "
+                        "what can I add to my Elves deck?", "groups": []}
+    if query.sort == "name":
+        query.sort = "played"
+    query.format = query.format or "commander"
+    query.exclude_types.append("Basic")
+    result = find(conn, query)
+    groups = [{"title": "Suggestions", **result}] if result["total"] else []
+    if query.theme and query.identity and result["total"] < FEW:  # Small tribes run out of cards.
+        others = find(conn, query.model_copy(update={"theme": ""}))
+        if others["total"] > result["total"]:
+            groups.append({"title": "Popular in these colors", **others})
+    if not groups:
+        return {"text": f"I found nothing to suggest. I searched for: {', '.join(wanted)}.", "groups": []}
+    known = conn.execute("SELECT 1 FROM cards WHERE played != '' LIMIT 1").fetchone()
+    order = "the most played in Commander" if known else "cards that fit"
+    if reader.inside:
+        text = f"These are {order if known else 'the cards'} in {deck}{': ' + ', '.join(wanted) if wanted else ''}."
+        groups[0]["title"] = deck
+    else:
+        text = f"{f'For {about}, these' if about else 'These'} are {order}: {', '.join(wanted)}."
+    if not known:
+        text += " I will sort them by popularity when the card data has been updated."
+    if query.scope == "collection" and not reader.inside:
+        text = f"From the cards you own. {text}"
+    return {"text": " ".join([text, *reader.notes]), "groups": groups}
+
+
 def answer(conn: sqlite3.Connection, question: str) -> dict:
+    asked = normalize(question)
+    if replies.HELLO.fullmatch(asked):
+        return {"text": replies.help_text(conn), "groups": []}
     reader = Reader(conn, question)
     if reader.ignored:  # Perhaps a typing mistake: 'vigilence', 'creaturs'.
         known = reader.words.spellings()
@@ -581,7 +672,13 @@ def answer(conn: sqlite3.Connection, question: str) -> dict:
             reader = Reader(conn, corrected)
             reader.notes += [f"I read {wrong} as {right}." for wrong, right in fixes.items()]
     query, notes = reader.query, reader.notes
-    if not reader.labels and not reader.ignored and re.search(r"\b(?:decks|mazos|barajas)\b", normalize(question)):
+    if reader.advice:
+        if reader.ignored:
+            notes.append("I did not understand: " + ", ".join(reader.ignored) + ".")
+        return _advise(conn, reader)
+    if reader.leader and (query.deck or re.search(r"\b(?:who|quien|my commanders?|mis? comandantes?)\b", asked)):
+        return replies.commanders(conn, query.deck or None)
+    if not reader.labels and not reader.ignored and re.search(r"\b(?:decks|mazos|barajas)\b", asked):
         return {"text": _list_decks(conn), "groups": []}
     if reader.ignored:
         notes.append("I did not understand: " + ", ".join(reader.ignored) + ".")
@@ -600,8 +697,13 @@ def answer(conn: sqlite3.Connection, question: str) -> dict:
     if result["total"]:
         found = _count(result["copies"], "card") if query.scope == "collection" else _count(result["total"], "card")
         text = f"{found} found. I searched for: {wanted}."
-        asked = normalize(question)
         about = f" I searched for: {wanted}." if reader.labels else ""
+        one = None
+        if query.sort in SORT_NAMES and query.scope == "collection" and not re.search(r"\b(?:cards|cartas|cuales|are|all)\b", asked):
+            others = [label for label in reader.labels if label != SORT_NAMES[query.sort]]
+            one = replies.superlative(result, query.sort, others)
+        if one:
+            return {"text": " ".join([one, *notes]), "groups": groups}
         if re.search(r"\b(?:how much|total value|what is my collection worth|cuanto (?:vale|valen|cuesta|cuestan))\b", asked):
             text = f"{found} worth {result['eur']:,.2f} euros in total.{about}"
         elif re.search(rf"\b(?:{HOW_MANY})\b", asked):
@@ -611,7 +713,7 @@ def answer(conn: sqlite3.Connection, question: str) -> dict:
         text, groups = f"No cards found. I searched for: {wanted}.", []
         # Location, finish and language only mean something for cards that are owned.
         if query.scope == "collection" and not (
-                query.location or query.finish or query.language or query.deck is not None):
+                query.location or query.finish or query.language or query.unconfirmed or query.deck is not None):
             text = f"You have none of these. I searched for: {wanted}."
             others = find(conn, query.model_copy(update={"scope": "all_cards"}))
             if reader.labels and others["total"]:

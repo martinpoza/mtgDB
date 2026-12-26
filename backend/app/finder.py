@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from .collection import ENTRY, like, unit_price
+from .collection import CAN_LEAD, ENTRY, like, unit_price
 from .text import normalize
 
 Color = Literal["W", "U", "B", "R", "G"]
@@ -44,12 +44,17 @@ class CardQuery(BaseModel):
     released_from: str = ""
     released_to: str = ""
     format: str = ""
+    leader: bool = False  # Can be a commander.
+    identity: str = ""  # Fits in a deck of these colors.
+    theme: str = ""  # A creature type the card has or talks about.
+    outside_deck: int | None = None  # Cards this deck does not have.
     # These only apply to the collection.
     finish: Literal["", "nonfoil", "foil", "etched"] = ""
     language: Literal["", "en", "es"] = ""
     location: str = ""
     deck: int | None = None  # Deck id. 0: not in a deck. -1: in any deck.
-    sort: Literal["name", "price_high", "price_low", "newest", "power"] = "name"
+    unconfirmed: bool = False
+    sort: Literal["name", "price_high", "price_low", "newest", "power", "played"] = "name"
 
 
 TYPE_WORDS = "' ' || c.type_line || ' '"  # So that Rat does not find Pirate.
@@ -114,6 +119,22 @@ def _conditions(query: CardQuery, price: str) -> tuple[list[str], list]:
         add("c.released_at <= ?", query.released_to)
     if query.format:
         one_of("c.formats", [f",{query.format},"])
+    if query.leader:
+        where.append(CAN_LEAD)
+    if query.identity:
+        where.append("c.color_identity != ''")
+        for color in "WUBRG":
+            if color not in query.identity:
+                add("instr(c.color_identity, ?) = 0", color)
+    if query.theme:
+        # Whole words with a capital, so that Elf does not find 'itself'.
+        plural = query.theme[:-1] + "ves" if query.theme.endswith("f") else query.theme + "s"
+        add(f"({TYPE_WORDS} LIKE ? ESCAPE '\\' OR ' ' || c.oracle_text || ' ' GLOB ? OR "
+            "' ' || c.oracle_text || ' ' GLOB ?)", like(f" {query.theme} "),
+            *(f"*[^A-Za-z]{word}[^A-Za-z]*" for word in (query.theme, plural)))
+    if query.outside_deck is not None:
+        add("c.oracle_id NOT IN (SELECT o.oracle_id FROM collection i JOIN cards o ON o.id = i.card_id "
+            "WHERE i.deck_id = ?)", query.outside_deck)
     return where, args
 
 
@@ -129,6 +150,7 @@ SORTS = {
     "price_low": "eur IS NULL, eur, name",
     "newest": "released_at DESC, name",
     "power": "CAST(power AS REAL) DESC, name",
+    "played": "played = '', CAST(played AS INTEGER), name",
 }
 
 
@@ -143,12 +165,14 @@ def find(conn: sqlite3.Connection, query: CardQuery) -> dict:
         if query.location.strip():
             where.append("e.location LIKE ? ESCAPE '\\'")
             args.append(like(query.location.strip()))
+        if query.unconfirmed:
+            where.append("e.confirmed = 0")
         if query.deck == -1:
             where.append("e.deck_id IS NOT NULL")
         elif query.deck is not None:
             where.append("COALESCE(e.deck_id, 0) = ?")
             args.append(query.deck)
-        source = ENTRY.replace("SELECT e.id,", "SELECT e.id, c.cmc, c.power, c.released_at,", 1)
+        source = ENTRY.replace("SELECT e.id,", "SELECT e.id, c.cmc, c.power, c.played, c.released_at,", 1)
         matches = f"{source} WHERE {' AND '.join(where)}"
         copies = "quantity"
     else:
@@ -160,7 +184,7 @@ def find(conn: sqlite3.Connection, query: CardQuery) -> dict:
             where.append("c.layout NOT IN ('token', 'double_faced_token', 'emblem')")
         matches = f"""
             SELECT id AS card_id, oracle_id, name, name_es, set_code, set_name, collector_number,
-                   released_at, rarity, type_line, mana_cost, cmc, colors, finishes, power, image,
+                   released_at, rarity, type_line, mana_cost, cmc, colors, finishes, power, played, image,
                    COALESCE(eur, eur_foil) AS eur, COALESCE(usd, usd_foil) AS usd,
                    (SELECT COALESCE(SUM(e.quantity), 0) FROM collection e
                     JOIN cards o ON o.id = e.card_id WHERE o.oracle_id = m.oracle_id) AS owned
