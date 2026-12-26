@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
-import { api, money, plural, type Currency, type Deck, type Stats, type Summary } from './api'
+import { api, money, plural, type Currency, type Deck, type NameMatch, type Stats, type Summary } from './api'
+import { Bench } from './Bench'
 import { CommanderDialog } from './CommanderDialog'
 import { Combos } from './Combos'
 import { DeckAnalysis } from './DeckAnalysis'
@@ -18,7 +19,7 @@ export type Opened = string | null
 export type View = 'museum' | 'galaxy' | 'wallpaper'
 
 /** One row for all cards, each deck and the singles. The open one shows its list, given as children. */
-export function Collections({ stats, currency, opened, searching, loaded, children, onOpen, onChanged, onAdd, onImport, onEditions, onPrecon, onScan, onSelect, onAdvice, onShowcase, onVisit, version }: {
+export function Collections({ stats, currency, opened, searching, loaded, children, onOpen, onChanged, onAdd, onImport, onEditions, onPrecon, onScan, onSelect, onAdvice, onShowcase, onVisit, onPlay, onHave, version }: {
   stats: Stats
   currency: Currency
   opened: Opened
@@ -26,8 +27,10 @@ export function Collections({ stats, currency, opened, searching, loaded, childr
   loaded: boolean
   children: ReactNode
   onOpen: (opened: Opened) => void
-  onChanged: () => void
+  onChanged: (message?: string) => void
   onAdd: (deck: string) => void
+  onPlay: (deck: number | null) => void
+  onHave: (card: NameMatch, deck: string) => void
   onAdvice: (deck: number) => void
   onShowcase: (deck: string | null, name: string) => void
   onVisit: (view: View) => void
@@ -71,6 +74,7 @@ export function Collections({ stats, currency, opened, searching, loaded, childr
       </header>
       <div className="collections-view">
         {stats.cards > 0 && <>
+          {stats.decks.length > 0 && <button className="lit" onClick={() => onPlay(null)}>Play a game</button>}
           <button onClick={() => onShowcase(null, 'your collection')}>Showcase</button>
           <button onClick={() => onVisit('museum')}>Museum</button>
           <button onClick={() => onVisit('galaxy')}>Galaxy</button>
@@ -110,9 +114,10 @@ export function Collections({ stats, currency, opened, searching, loaded, childr
                   </div>
                 )}
                 {deck && (
-                  <DeckActions deck={deck} version={version} currency={currency} onShowcase={() => onShowcase(String(deck.id), deck.name)} onEditions={onEditions} onSelect={onSelect} onAdvice={() => onAdvice(deck.id)} onAdd={() => onAdd(deck.name)} onImport={() => onImport(deck.name)}
+                  <DeckActions deck={deck} version={version} currency={currency} onShowcase={() => onShowcase(String(deck.id), deck.name)} onEditions={onEditions} onSelect={onSelect} onAdvice={() => onAdvice(deck.id)} onPlay={() => onPlay(deck.id)} onAdd={() => onAdd(deck.name)} onImport={() => onImport(deck.name)}
                     onChanged={onChanged} onDeleted={() => { onOpen(null); onChanged() }} />
                 )}
+                {deck && <Bench key={deck.id} deck={deck} version={version} currency={currency} onChanged={onChanged} onHave={(card) => onHave(card, deck.name)} />}
                 {deck && !deck.cards
                   ? <p className="empty">This deck is empty. Add its cards one by one, or import a list.</p> : children}
                 {!!deck?.face?.artist && <p className="credit">Background: {deck.face.name}, art by {deck.face.artist}</p>}
@@ -183,12 +188,13 @@ function CreateDeck({ onCreated, onClose }: { onCreated: (id: number) => void; o
   )
 }
 
-function DeckActions({ deck, version, currency, onShowcase, onAdvice, onAdd, onImport, onEditions, onSelect, onChanged, onDeleted }: {
+function DeckActions({ deck, version, currency, onShowcase, onAdvice, onPlay, onAdd, onImport, onEditions, onSelect, onChanged, onDeleted }: {
   deck: Deck
   version: number
   currency: Currency
   onShowcase: () => void
   onAdvice: () => void
+  onPlay: () => void
   onAdd: () => void
   onImport: () => void
   onEditions: () => void
@@ -220,6 +226,7 @@ function DeckActions({ deck, version, currency, onShowcase, onAdvice, onAdd, onI
     <>
     {deck.cards > 0 && (
       <div className="deck-actions deck-tools">
+        <button onClick={onPlay}>Play a game</button>
         <button onClick={() => setPractising(true)}>Practice hands</button>
         <button aria-expanded={combos} onClick={() => setCombos(!combos)}>Find combos</button>
         <button onClick={onAdvice}>Ask the advisor</button>

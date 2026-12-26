@@ -16,7 +16,7 @@ export function SelectionBar({ action, picked, shown, currency, decks, deck, onP
   onCancel: () => void
   onDone: (message: string) => void
 }) {
-  const [target, setTarget] = useState('') // 'singles', 'new' or 'deck:' and its name
+  const [target, setTarget] = useState('') // 'bench', 'singles', 'new' or 'deck:' and its name
   const [name, setName] = useState('')
   const [asking, setAsking] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -28,6 +28,17 @@ export function SelectionBar({ action, picked, shown, currency, decks, deck, onP
   const value = chosen.reduce((sum, p) => sum + p.copies * (p.entry[currency] ?? 0), 0)
   const all = shown.every((e) => picked.has(e.id))
   const to = target === 'new' ? name.trim() : target.startsWith('deck:') ? target.slice(5) : ''
+
+  async function bench() {
+    setBusy(true)
+    try {
+      await api(`/decks/${deck!.id}/bench`, 'POST', { items: chosen.map((p) => ({ id: p.entry.id, quantity: p.copies })) })
+      onDone(`${plural(cards, 'card')} on the bench of ${deck!.name}.`)
+    } catch (e) {
+      setError((e as Error).message)
+      setBusy(false)
+    }
+  }
 
   async function send(path: 'move' | 'remove', deckName?: string) {
     setBusy(true)
@@ -59,9 +70,10 @@ export function SelectionBar({ action, picked, shown, currency, decks, deck, onP
             ...shown.filter((e) => !picked.has(e.id)).map((e) => [e.id, { entry: e, copies: e.quantity }] as const)]))}>
             Select the {shown.length} shown</button>}
           {action === 'move' ? (
-            <form className="row-actions" onSubmit={(e) => { e.preventDefault(); send('move', to) }}>
+            <form className="row-actions" onSubmit={(e) => { e.preventDefault(); if (target === 'bench') bench(); else send('move', to) }}>
               <select required aria-label="Move to" value={target} onChange={(e) => setTarget(e.target.value)}>
                 <option value="" disabled>Move to…</option>
+                {deck && <option value="bench">The bench of this deck</option>}
                 <option value="singles">Singles</option>
                 {decks.filter((d) => d.id !== deck?.id).map((d) => <option key={d.id} value={`deck:${d.name}`}>{d.name}</option>)}
                 <option value="new">New deck…</option>

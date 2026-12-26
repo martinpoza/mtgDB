@@ -20,6 +20,7 @@ import { ImportDialog } from './ImportDialog'
 import { ManaFilter } from './ManaFilter'
 import { MoveMenu } from './MoveMenu'
 import { PhoneDialog } from './PhonePanel'
+import { Play } from './Play'
 import { PreconDialog } from './PreconDialog'
 import { ScanDialog } from './ScanDialog'
 import { SelectionBar, type Action, type Picked } from './SelectionBar'
@@ -67,6 +68,7 @@ export function App() {
   const [editing, setEditing] = useState<Entry | null>(null)
   const [showing, setShowing] = useState<{ deck: string | null; name: string } | null>(null)
   const [view, setView] = useState<View | null>(() => (location.hash === '#wallpaper' ? 'wallpaper' : null))
+  const [playing, setPlaying] = useState<{ deck: number | null } | null>(null) // the deck to start with
   const [around, setAround] = useState<Entry[] | null>(null) // the cards next to the held one, when not from the list
   const [error, setError] = useState('')
   const reload = useCallback(() => setVersion((v) => v + 1), [])
@@ -238,8 +240,8 @@ export function App() {
   return (
     <div className={asking ? 'app with-panel' : 'app'} onPointerMove={shine}
       onClickCapture={(e) => notePress(e.target)}>
-      <Galaxy counts={stats?.colors} focus={mood} panel={asking} paused={!!view || !!showing} />
-      <World deck={view || showing ? undefined : openDeck} />
+      <Galaxy counts={stats?.colors} focus={mood} panel={asking} paused={!!view || !!showing || !!playing} />
+      <World deck={view || showing || playing ? undefined : openDeck} />
       <header className="top">
         <strong className="logo">mtgDB</strong>
         <input type="search" aria-label="Search your collection" placeholder="Search your cards by name, type, deck or note"
@@ -276,7 +278,8 @@ export function App() {
 
         {stats && (
           <Collections stats={stats} currency={currency} opened={opened} searching={!!filters.q} loaded={!!page}
-            onOpen={open} onChanged={reload} onAdd={(deck) => setAdding({ draft: { deck } })} onImport={setImporting}
+            onOpen={open} onChanged={(text) => (text ? changed(text) : reload())} onPlay={(deck) => { slide(); setPlaying({ deck }) }}
+            onHave={(card, deck) => setAdding({ card, draft: { deck } })} onAdd={(deck) => setAdding({ draft: { deck } })} onImport={setImporting}
             onEditions={() => setChangingEditions(true)} onPrecon={() => setAddingPrecon(true)}
             version={version} onScan={() => (ON_PC ? setWithPhone('') : setScanning(''))} onSelect={select}
             onShowcase={(deck, name) => setShowing({ deck, name })}
@@ -426,6 +429,7 @@ export function App() {
         decks={decks} deck={decks.find((d) => String(d.id) === opened)} onPick={setPicked} onCancel={() => select(null)}
         onDone={(text) => { select(null); changed(text) }} />}
       {message && <p className="toast" role="status">{message}</p>}
+      {playing && <Play deck={playing.deck} onPC={ON_PC} onClose={() => setPlaying(null)} />}
       {showing && <Showcase {...showing} currency={currency} onClose={() => setShowing(null)} />}
       <Suspense fallback={<p className="toast" role="status">Opening…</p>}>
         {view === 'museum' && <Museum currency={currency} covered={!!holding || !!editing} onOpen={holdFrom} onClose={() => setView(null)} />}

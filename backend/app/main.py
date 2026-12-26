@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import access, advisor, analysis, ask, backup, catalog, collection, combos, db, housekeeping, importer, market, phone, precons, prices, scan
+from . import access, advisor, analysis, ask, backup, bench, catalog, collection, combos, db, game, housekeeping, importer, market, phone, precons, prices, scan, table
 from .text import normalize
 
 # "function" saves before answering, so the page can ask for the new totals at once.
@@ -29,6 +29,7 @@ async def lifespan(_: FastAPI):
     stop = housekeeping.start()
     yield
     stop()
+    game.stop()
     catalog.stop_update()
     backup.save_if_changed()
 
@@ -426,6 +427,59 @@ def delete_deck(conn: Conn, deck_id: int):
         raise HTTPException(404, "Deck not found")
 
 
+def existing_deck(conn: Conn, deck_id: int) -> int:
+    if not conn.execute("SELECT 1 FROM decks WHERE id = ?", (deck_id,)).fetchone():
+        raise HTTPException(404, "Deck not found")
+    return deck_id
+
+
+DeckId = Annotated[int, Depends(existing_deck)]
+
+
+class Options(BaseModel):
+    oracle_ids: list[str] = Field([], max_length=100)  # Ideas, owned or not. Nothing moves.
+    items: list[Given] = Field([], max_length=importer.MAX_ROWS)  # Cards of this deck, which become singles.
+
+
+@app.get("/api/decks/{deck_id}/bench")
+def deck_bench(conn: Conn, deck: DeckId):
+    return bench.listing(conn, deck)
+
+
+@app.post("/api/decks/{deck_id}/bench", status_code=201)
+def to_bench(conn: Conn, deck: DeckId, body: Options):
+    """Keep cards as options for a deck. All or nothing."""
+    for item in body.items:
+        entry = owned(conn, item)
+        if entry["deck_id"] != deck:
+            raise HTTPException(409, "That card is no longer in this deck")
+        collection.move(conn, entry, None, item.quantity)
+        bench.add(conn, deck, entry["oracle_id"], entry["card_id"], item.quantity)
+    for oracle_id in body.oracle_ids:
+        if not conn.execute("SELECT 1 FROM cards WHERE oracle_id = ?", (oracle_id,)).fetchone():
+            raise HTTPException(404, "Card not found")
+        bench.add(conn, deck, oracle_id)
+    return bench.listing(conn, deck)
+
+
+class FromBench(BaseModel):
+    from_deck: int | None = None  # None: from the singles
+
+
+@app.post("/api/decks/{deck_id}/bench/{bench_id}/play")
+def play_from_bench(conn: Conn, deck: DeckId, bench_id: int, body: FromBench):
+    if not bench.play(conn, deck, bench_id, body.from_deck):
+        raise HTTPException(409, "There is no copy of that card there any more")
+    return bench.listing(conn, deck)
+
+
+@app.delete("/api/decks/{deck_id}/bench/{bench_id}")
+def off_bench(conn: Conn, deck: DeckId, bench_id: int):
+    """Only the idea goes away. The cards owned stay where they are."""
+    conn.execute("DELETE FROM bench WHERE id = ? AND deck_id = ?", (bench_id, deck))
+    return bench.listing(conn, deck)
+
+
 class CardList(BaseModel):
     text: str = Field(min_length=1, max_length=1_000_000)
 
@@ -782,6 +836,97 @@ def read_precon(conn: Conn, file: str):
     if not deck:
         raise HTTPException(404, "Precon not found")
     return deck
+
+
+class Seat(BaseModel):
+    kind: Literal["deck", "precon", "list", "surprise"]
+    id: int | None = None  # of a deck or a saved list
+    file: str = Field("", max_length=200)  # of a precon
+
+
+class NewGame(BaseModel):
+    deck: int
+    rivals: list[Seat] = Field(min_length=1, max_length=3)
+    style: Literal[game.STYLES] = "Default"
+
+
+@app.get("/api/game", dependencies=[Depends(only_here)])
+def game_state(looking: bool = False):
+    """Looking: the person has the game on the screen, so it must stay."""
+    return game.state(looking)
+
+
+@app.get("/api/game/decks", dependencies=[Depends(only_here)])
+def decks_to_play(conn: Conn):
+    """The own decks and the saved lists, with what would change to make each one legal."""
+    def check(id, name, read):
+        try:
+            deck = read(conn, id)
+        except table.Unplayable as error:
+            return {"id": id, "name": name, "problem": str(error), "notes": [], "image": None, "commander": "", "total": 0}
+        return {"id": id, "problem": None, **{k: deck[k] for k in ("name", "notes", "image", "commander", "total")}}
+    rows = {t: conn.execute(f"SELECT id, name FROM {t} ORDER BY name COLLATE NOCASE").fetchall() for t in ("decks", "rivals")}
+    return {"decks": [check(*r, table.own) for r in rows["decks"]], "lists": [check(*r, table.rival) for r in rows["rivals"]]}
+
+
+@app.post("/api/game", status_code=202, dependencies=[Depends(only_here)])
+def start_game(conn: Conn, body: NewGame):
+    try:
+        names, _ = game.known()
+        options = {"knows": lambda card: table.forge_name(names, card) is not None}
+        decks = [table.own(conn, body.deck, **options)]
+        # The surprises go last, so that they never repeat a deck that was chosen.
+        rivals: dict[int, dict] = {}
+        for i, seat in sorted(enumerate(body.rivals), key=lambda x: x[1].kind == "surprise"):
+            taken = {d["name"] for d in [*decks, *rivals.values()]}
+            rivals[i] = (table.surprise(conn, taken, **options) if seat.kind == "surprise"
+                         else table.precon(conn, seat.file, **options) if seat.kind == "precon"
+                         else (table.own if seat.kind == "deck" else table.rival)(conn, seat.id, **options))
+        game.start(decks + [rivals[i] for i in sorted(rivals)], body.style)
+    except precons.Unavailable as error:
+        raise HTTPException(503, NO_PRECONS) from error
+    except table.Unplayable as error:
+        raise HTTPException(422, str(error)) from error
+    except game.Failed as error:
+        raise HTTPException(409, str(error)) from error
+    return game.state()
+
+
+@app.delete("/api/game", dependencies=[Depends(only_here)])
+def end_game():
+    game.stop()
+    return game.state()
+
+
+@app.post("/api/game/lists/read", dependencies=[Depends(only_here)])
+def read_rival(conn: Conn, body: CardList):
+    """Understands a pasted deck without saving it."""
+    return table.read_list(conn, body.text)
+
+
+class Rival(BaseModel):
+    name: str = Field(min_length=1, max_length=100, pattern=r"\S")
+    commander: list[str] = Field(min_length=1, max_length=2)  # oracle ids
+    cards: list[tuple[Annotated[int, Field(ge=1, le=9999)], str]] = Field(min_length=1, max_length=importer.MAX_ROWS)
+
+
+@app.post("/api/game/lists", status_code=201, dependencies=[Depends(only_here)])
+def save_rival(conn: Conn, body: Rival):
+    name = body.name.strip()
+    if conn.execute("SELECT 1 FROM rivals WHERE name = ?", (name,)).fetchone():
+        raise HTTPException(409, "You already saved a deck with that name")
+    saved = conn.execute("INSERT INTO rivals (name, commander, cards) VALUES (?, ?, ?)",
+                         (name, ",".join(dict.fromkeys(body.commander)), json.dumps(body.cards))).lastrowid
+    try:
+        table.rival(conn, saved)
+    except table.Unplayable as error:
+        raise HTTPException(422, str(error)) from error  # This also undoes the saving.
+    return {"id": saved}
+
+
+@app.delete("/api/game/lists/{rival_id}", status_code=204, dependencies=[Depends(only_here)])
+def forget_rival(conn: Conn, rival_id: int):
+    conn.execute("DELETE FROM rivals WHERE id = ?", (rival_id,))
 
 
 class Question(BaseModel):

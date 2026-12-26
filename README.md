@@ -20,6 +20,8 @@ Catalog for a Magic: The Gathering collection. It runs on your own PC and uses c
 - Scans cards with a webcam or phone camera, or from photos. It reads the title and the small print on your PC, so it is free and no picture leaves it.
 - Follows the price of each card, shows the biggest rises and drops, and compares what you paid with today's value.
 - Analyses a deck: mana curve, colors, types and the formats where it is legal. It also says what you are missing to build a deck, and its cost.
+- Plays Commander: you, with one of your decks, against up to three decks that the computer plays.
+- Gives each deck a bench, for the cards that might go in it.
 - Lets you practise with a deck: draw opening hands, take mulligans and play the first turns.
 - Finds the known combos of a deck, and those that are one card away, with the price of that card.
 - Makes a picture of a deck to send to your friends, and copies its list.
@@ -75,6 +77,22 @@ They are under **Decks and singles**, next to **Showcase**.
 - **Museum:** click a picture or the floor to walk there, and the picture in front to open its card. The arrow keys also walk, and **Guided tour** walks for you.
 - **Galaxy:** each color has an arm, and bigger stars are worth more. Click a star to fly to its card. Choose a deck to see it as a constellation.
 - **Wallpaper:** to leave it on another screen, open http://localhost:8000/#wallpaper there, or your phone address ending in `/#wallpaper`.
+
+## Bench
+
+Every deck has a **Bench**, above its cards, for the cards you are considering. Send one there with the arrow under it or by selecting several, or press **Add an option** for any Magic card, also one you do not own. From the bench you put a card in the deck, take it from another deck or add it to your wishlist. The bench does not count for the size, the value or the analysis of the deck.
+
+## Play a game
+
+Press **Play a game**, choose your deck and up to three opponents: another of your decks, an official precon, a deck pasted from Moxfield, or **Surprise me**. If a deck does not have 100 legal cards, mtgDB completes or trims it for that game only, and says what it changed. The deck itself stays as it is.
+
+The rules and the opponents are the work of [Forge](https://github.com/Card-Forge/forge), a free program with the GPL-3.0 license. It is not part of mtgDB, which only starts it. To install it once:
+
+1. Install Java 17 or later, for example from [Adoptium](https://adoptium.net).
+2. Download the latest daily build from the [releases of Forge](https://github.com/Card-Forge/forge/releases). It has to include `forge-gui-web`.
+3. Unpack it in `.mtgdb/forge/app`, inside your user folder. `MTGDB_FORGE_DIR` changes the place of `.mtgdb/forge`.
+
+Games are played on the PC, not on the phone. If Windows asks whether Java may use the network, you can press **Cancel**. The first game with new decks downloads the pictures of their cards. A game ends when you press **End game**, close mtgDB, or leave it closed for half an hour. If the table ever looks wrong, press **Reload table**: the game goes on where it was.
 
 ## Combos
 
@@ -137,6 +155,10 @@ The API is documented at http://localhost:8000/docs while the backend is running
 | `backend/app/finder.py` | Card search by any combination of filters |
 | `backend/app/ask.py` | Turns a question into filters |
 | `backend/app/analysis.py` | Deck analysis and missing cards |
+| `backend/app/bench.py` | Options for each deck |
+| `backend/app/table.py` | Gets decks ready for a game |
+| `backend/app/game.py` | Starts and stops Forge |
+| `backend/app/game_page.js`, `game_page.css` | Set the table inside Forge's page |
 | `backend/app/market.py` | Wishlist, trades and sets |
 | `backend/app/prices.py` | Price history and what was paid |
 | `backend/app/scan.py` | Reads cards in pictures |
@@ -156,6 +178,8 @@ The API is documented at http://localhost:8000/docs while the backend is running
 - [x] Scan cards with a webcam or phone camera
 - [x] Backups, price history, deck analysis, wishlist, trades and set completion
 - [x] Use it from a phone
+- [x] Play Commander against the computer
+- [ ] A game table in the style of mtgDB
 
 ---
 

@@ -76,6 +76,26 @@ CREATE TABLE IF NOT EXISTS collection (
     deck_id   INTEGER REFERENCES decks(id)  -- NULL: not in a deck
 );
 
+-- Cards that might go in a deck but are not in it. Only an idea: the copies owned stay where they are.
+CREATE TABLE IF NOT EXISTS bench (
+    id        INTEGER PRIMARY KEY,
+    deck_id   INTEGER NOT NULL REFERENCES decks(id) ON DELETE CASCADE,
+    oracle_id TEXT NOT NULL,
+    card_id   TEXT REFERENCES cards(id),    -- NULL: any edition
+    quantity  INTEGER NOT NULL DEFAULT 1 CHECK (quantity > 0),
+    added_at  TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (deck_id, oracle_id)
+);
+CREATE INDEX IF NOT EXISTS bench_card ON bench(oracle_id);
+
+-- Decks to play against that are not in the collection, from a pasted list.
+CREATE TABLE IF NOT EXISTS rivals (
+    id        INTEGER PRIMARY KEY,
+    name      TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    commander TEXT NOT NULL,                -- oracle ids, separated by commas
+    cards     TEXT NOT NULL                 -- JSON: [[copies, card id], ...]
+);
+
 -- Prices of owned and wanted cards. A row is only added when something changes.
 CREATE TABLE IF NOT EXISTS price_history (
     card_id TEXT NOT NULL REFERENCES cards(id),

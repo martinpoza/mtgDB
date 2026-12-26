@@ -17,7 +17,7 @@ from pathlib import Path
 
 import httpx
 
-from . import db, prices
+from . import collection, db, prices
 from .collection import record_value
 from .text import normalize
 
@@ -103,6 +103,22 @@ def _row(card: dict) -> dict:
     return row
 
 
+# Pictures and the covers of packs. They share their name with real cards.
+NOT_CARDS = ("art_series", "front_card")
+
+
+def _correct_guesses(conn: sqlite3.Connection) -> None:
+    """Copies whose edition was guessed as one of those become the real card with that name."""
+    for row in conn.execute(
+            "SELECT e.id, e.lang, e.finish, c.name FROM collection e JOIN cards c ON c.id = e.card_id "
+            f"WHERE NOT e.confirmed AND c.layout IN {NOT_CARDS}").fetchall():
+        real = conn.execute(f"SELECT oracle_id FROM cards WHERE name = ? AND layout NOT IN {NOT_CARDS} "
+                            "ORDER BY layout IN ('token', 'double_faced_token', 'emblem') LIMIT 1", (row["name"],)).fetchone()
+        card = real and collection.default_printing(conn, real["oracle_id"], row["lang"], row["finish"])
+        if card and row["finish"] in card["finishes"].split(","):
+            collection.update(conn, collection.get(conn, row["id"]), {"card_id": card["id"]})
+
+
 def import_cards(conn: sqlite3.Connection, cards: Iterable[dict]) -> int:
     """Insert or update printings, then rebuild the name index. Atomic."""
     rows: dict[tuple, dict] = {}
@@ -110,7 +126,7 @@ def import_cards(conn: sqlite3.Connection, cards: Iterable[dict]) -> int:
     for card in cards:
         if card["lang"] not in ("en", "es") or "paper" not in card["games"]:
             continue
-        if card["layout"] == "art_series":
+        if card["layout"] in NOT_CARDS:
             continue
         key = (card["set"], card["collector_number"])
         if card["lang"] == "es":
@@ -135,6 +151,7 @@ def import_cards(conn: sqlite3.Connection, cards: Iterable[dict]) -> int:
             "WHERE set_code = ? AND collector_number = ?",
             [(*value, *key) for key, value in spanish.items()],
         )
+        _correct_guesses(conn)
         _rebuild_names(conn)
         record_value(conn)
         prices.record(conn)
@@ -143,7 +160,7 @@ def import_cards(conn: sqlite3.Connection, cards: Iterable[dict]) -> int:
 
 def _rebuild_names(conn: sqlite3.Connection) -> None:
     names: dict[tuple, tuple] = {}
-    query = "SELECT DISTINCT oracle_id, name, name_es FROM cards ORDER BY released_at DESC"
+    query = f"SELECT DISTINCT oracle_id, name, name_es FROM cards WHERE layout NOT IN {NOT_CARDS} ORDER BY released_at DESC"
     for oracle_id, name, name_es in conn.execute(query).fetchall():
         for full, lang in ((name, "en"), (name_es, "es")):
             if not full:

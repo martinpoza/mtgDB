@@ -12,8 +12,8 @@ from pathlib import Path
 
 from . import db
 
-TABLES = ("decks", "collection", "wishlist", "value_history", "price_history")
-MINE = ("decks", "collection", "wishlist")  # History alone is no reason for a new copy.
+TABLES = ("decks", "collection", "wishlist", "bench", "rivals", "value_history", "price_history")
+MINE = ("decks", "collection", "wishlist", "bench", "rivals")  # History alone is no reason for a new copy.
 NAME = re.compile(r"mtgdb-(\d{4}-\d{2}-\d{2})-(\d{6})-(auto|manual|before-restore|uploaded)(-\d+)?\.db")
 MAX_SIZE = 100 * 1024 * 1024
 KEEP_RECENT = 20  # automatic copies, besides the last one of each day
@@ -204,7 +204,7 @@ def restore(path: Path) -> dict:
                 here = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
                 columns = [r["name"] for r in copy.execute(f"PRAGMA table_info({table})") if r["name"] in here]
                 rows = (tuple(r) for r in copy.execute(f"SELECT {', '.join(columns)} FROM {table}"))
-                if table in ("price_history", "wishlist"):
+                if table in ("price_history", "wishlist", "bench"):
                     at = columns.index("card_id")
                     rows = (r for r in rows if r[at] is None or r[at] in known)
                 conn.executemany(

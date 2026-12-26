@@ -26,7 +26,9 @@ SELECT e.id, e.card_id, e.quantity, e.finish, e.condition, e.lang, e.location,
        CASE WHEN e.lang = 'es' THEN COALESCE(c.image_es, c.image) ELSE c.image END AS image,
        {unit_price('eur')} AS eur, {unit_price('usd')} AS usd,
        e.deck_id, d.name AS deck,
-       COALESCE(instr(d.commander, c.oracle_id) > 0, 0) AS commander, {CAN_LEAD} AS can_lead
+       COALESCE(instr(d.commander, c.oracle_id) > 0, 0) AS commander, {CAN_LEAD} AS can_lead,
+       CASE WHEN e.deck_id IS NULL THEN (SELECT group_concat(o.name, ', ') FROM bench b JOIN decks o ON o.id = b.deck_id
+            WHERE b.oracle_id = c.oracle_id) END AS benched
 FROM collection e JOIN cards c ON c.id = e.card_id LEFT JOIN decks d ON d.id = e.deck_id
 """
 
@@ -156,6 +158,7 @@ def add(conn: sqlite3.Connection, entry: dict) -> dict:
         "WHEN excluded.notes = '' THEN notes ELSE notes || char(10) || excluded.notes END "
         "RETURNING id", entry
     ).fetchone()
+    _leave_bench(conn, entry)
     return get(conn, row["id"])
 
 
@@ -175,7 +178,16 @@ def update(conn: sqlite3.Connection, current: dict, changes: dict) -> dict:
         "UPDATE collection SET " + ", ".join(f"{c} = :{c}" for c in entry) + " WHERE id = :id",
         entry | {"id": current["id"]},
     )
+    if entry["deck_id"] != current["deck_id"]:
+        _leave_bench(conn, entry)
     return get(conn, current["id"])
+
+
+def _leave_bench(conn: sqlite3.Connection, entry: dict) -> None:
+    """A card that enters a deck is no longer an option for it."""
+    if entry["deck_id"]:
+        conn.execute("DELETE FROM bench WHERE deck_id = ? AND oracle_id = (SELECT oracle_id FROM cards WHERE id = ?)",
+                     (entry["deck_id"], entry["card_id"]))
 
 
 def move(conn: sqlite3.Connection, entry: dict, deck_id: int | None, copies: int, **changes) -> dict:

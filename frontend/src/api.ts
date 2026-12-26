@@ -15,6 +15,7 @@ export interface Entry {
   deck: string | null
   commander: number // of its deck
   can_lead: number
+  benched: string | null // decks it is an option for, when it is a single
   confirmed: number
   notes: string
   paid: number // euros, for paid_copies together
@@ -92,6 +93,42 @@ export interface Deck extends Summary {
   id: number
   name: string
   commanders: string[] // oracle ids: one, or two partners
+}
+
+/** A card that might go in a deck. */
+export interface BenchCard {
+  id: number
+  oracle_id: string
+  name: string
+  type_line: string
+  image: string | null
+  quantity: number
+  eur: number | null
+  usd: number | null
+  singles: number
+  here: number // copies already in the deck
+  in_decks: { id: number; name: string; copies: number }[]
+}
+
+/** A deck as it would be played: the notes say what changes to make it legal. */
+export interface PlayableDeck {
+  id: number
+  name: string
+  problem: string | null
+  notes: string[]
+  image: string | null
+  commander: string
+  total: number
+}
+
+export interface GameState {
+  installed: boolean
+  state: 'none' | 'starting' | 'ready' | 'failed'
+  step: string
+  error: string | null
+  port: number | null
+  token: string | null
+  seats: { name: string; image: string | null; commander: string; notes: string[] }[] // yours first
 }
 
 /** An official preconstructed deck. */

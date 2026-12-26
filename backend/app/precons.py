@@ -108,3 +108,7 @@ def read(conn: sqlite3.Connection, file: str) -> dict | None:
             items.append(importer.listed(conn, found, line=line, quantity=card["count"], finish=finish, exact=True)
                          | {"commander": board == "commander"})
     return {"name": deck["name"], "items": items}
+
+
+def commander_decks(conn: sqlite3.Connection) -> list[dict]:
+    return [d for d in _index(conn) if d["type"] == "Commander Deck"]

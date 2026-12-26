@@ -1,6 +1,7 @@
 fastapi>=0.121,<1
 uvicorn>=0.30,<1
 httpx>=0.27,<1
+websockets>=15,<17  # talks to the game engine
 segno>=1.6,<2  # the code that opens the scanner on a phone
 # Camera scanner. It runs on this PC, with its models included.
 rapidocr>=3.10,<4

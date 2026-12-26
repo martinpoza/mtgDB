@@ -17,6 +17,7 @@ export function MoveMenu({ entry, decks, onMoved }: {
   const [right, setRight] = useState(false) // opens towards the side with room
   const [copies, setCopies] = useState(entry.quantity)
   const [name, setName] = useState<string | null>(null) // of a new deck
+  const [benching, setBenching] = useState(false) // choosing a deck it is an option for
   const [error, setError] = useState('')
   const box = useRef<HTMLDivElement>(null)
   const menu = useRef<HTMLDivElement>(null)
@@ -35,6 +36,7 @@ export function MoveMenu({ entry, decks, onMoved }: {
     setRight(place.left + place.width / 2 > innerWidth / 2)
     setCopies(entry.quantity)
     setName(null)
+    setBenching(false)
     setError('')
     setOpen(!open)
   }
@@ -50,6 +52,20 @@ export function MoveMenu({ entry, decks, onMoved }: {
     }
   }
 
+  /** From its own deck the copies leave it. For another deck it is only an idea. */
+  async function bench(deck: { id: number; name: string }) {
+    const leaves = deck.id === entry.deck_id
+    if (leaves && !valid) return setError(`Choose between 1 and ${entry.quantity} copies.`)
+    try {
+      await api(`/decks/${deck.id}/bench`, 'POST', leaves ? { items: [{ id: entry.id, quantity: copies }] } : { oracle_ids: [entry.oracle_id] })
+      setOpen(false)
+      onMoved(`${entry.name} is on the bench of ${deck.name}.`)
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+  const others = decks.filter((d) => d.id !== entry.deck_id)
+
   return (
     <div className="move" ref={box} onKeyDown={(e) => {
       if (e.key !== 'Escape' || !open) return
@@ -58,7 +74,7 @@ export function MoveMenu({ entry, decks, onMoved }: {
     }}>
       <button className={entry.deck ? 'move-button in-deck' : 'move-button'} aria-expanded={open} onClick={toggle}
         aria-label={`${entry.name}, ${entry.deck ? `in ${entry.deck}` : 'single'}. Move to another deck`}>
-        <span>{entry.deck ?? 'Single'}</span><Arrow />
+        <span>{entry.deck ?? (entry.benched ? `Single, option for ${entry.benched}` : 'Single')}</span><Arrow />
       </button>
       {open && (
         <div className={right ? 'move-menu right' : 'move-menu'} ref={menu}>
@@ -69,14 +85,19 @@ export function MoveMenu({ entry, decks, onMoved }: {
                 onChange={(e) => setCopies(e.target.valueAsNumber || 0)} />
             </label>
           )}
-          <p>Move to</p>
-          <ul>
+          <p>{benching ? 'Keep as an option for' : 'Move to'}</p>
+          {benching ? <ul>
+            {others.map((d) => <li key={d.id}><button onClick={() => bench(d)}>{d.name}</button></li>)}
+            <li><button className="quiet" onClick={() => setBenching(false)}>Back</button></li>
+          </ul> : <ul>
+            {entry.deck_id && <li><button className="lit" onClick={() => bench({ id: entry.deck_id!, name: entry.deck! })}>The bench of this deck</button></li>}
             {entry.deck && <li><button onClick={() => move('')}>Singles</button></li>}
-            {decks.filter((d) => d.id !== entry.deck_id).map((d) => (
+            {others.map((d) => (
               <li key={d.id}><button onClick={() => move(d.name)}>{d.name}</button></li>
             ))}
             {name === null && <li><button className="quiet" onClick={() => setName('')}>New deck…</button></li>}
-          </ul>
+            {others.length > 0 && <li><button className="quiet" onClick={() => setBenching(true)}>{entry.deck ? 'The bench of another deck…' : 'The bench of a deck…'}</button></li>}
+          </ul>}
           {name !== null && (
             <form onSubmit={(e) => { e.preventDefault(); if (name.trim()) move(name) }}>
               <input autoFocus required maxLength={100} placeholder="Deck name" aria-label="Name of the new deck"

@@ -1,0 +1,18 @@
+/* The colors of mtgDB for Forge's page, through the variables it already uses. */
+:root {
+  --bg: #0b0a09;
+  --bg-deep: #000;
+  --surface: #11100f;
+  --surface-2: #1b1917;
+  --surface-3: #25221f;
+  --line: #35312b;
+  --line-bright: #57503f;
+  --text: #ece5d8;
+  --muted: #a89f8f;
+  --faint: #857d6f;
+  --accent: #7a6231;
+  --accent-2: #e3c795;
+  --accent-soft: #e3c7951f;
+  --accent-glow: #e3c79530;
+}
+#mtgdb-note { position: fixed; inset: 0; z-index: 99; display: grid; place-content: center; margin: 0; padding: 2rem; font: 400 1.75rem/1.4 'Bodoni 72', Didot, Georgia, serif; text-align: center; color: #ece5d8; background: #000; }
