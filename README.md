@@ -49,6 +49,14 @@ It looks in your collection first. Add "that exist" to search every Magic card, 
 
 It works with word lists, not AI, so it does not follow a conversation and an unusual sentence can confuse it. To teach it a word, edit the lists at the top of `backend/app/ask.py`.
 
+## Deck advisor
+
+**Deck advisor** answers bigger questions, such as "which 5 cards would you swap, and for what?". Choose a deck at the top, or use **Ask the advisor** inside a deck. mtgDB sends the question, the deck with its rules text and the names of your other cards to the Claude installed on this PC, and checks every card name in the answer.
+
+It needs [Claude Code](https://claude.com/download) signed in with your Claude plan, and counts toward the limits of that plan. It never uses an API key. If your account has usage credits turned on, mtgDB stops as soon as Claude reports using them; to be certain that nothing is ever charged, turn them off in the settings of claude.ai, under Usage.
+
+Claude can be wrong about a rule or a card, so check before you buy.
+
 ## Scan cards
 
 Press **Scan cards**, hold a card inside the frame, and change to the next one when its name appears. The cards wait in a list, so you can correct it, save it as text or CSV, or add it to a deck.

@@ -16,7 +16,7 @@ const EXAMPLES = [
 ]
 const FIRST = 6
 
-function Results({ group, currency, onOpen, onAdd }: {
+export function Results({ group, currency, onOpen, onAdd }: {
   group: ResultGroup
   currency: Currency
   onOpen: (entry: Entry) => void
@@ -38,7 +38,7 @@ function Results({ group, currency, onOpen, onAdd }: {
           <li key={c.card_id}><button onClick={() => onAdd(c)}>
             {c.image ? <img src={c.image} alt="" loading="lazy" /> : <span className="no-image" />}
             {c.name}
-            <small>{c.owned > 0 && `You own ${c.owned}, `}{money(c[currency], currency)}</small>
+            <small>{c.owned > 0 && `You own ${c.owned}, `}{money(c[currency], currency)}{c.note && `, ${c.note}`}</small>
           </button></li>
         ))}
       </ul>

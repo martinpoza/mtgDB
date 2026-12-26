@@ -10,7 +10,7 @@ import type { Action } from './SelectionBar'
 export type Opened = string | null
 
 /** One row for all cards, each deck and the singles. The open one shows its list, given as children. */
-export function Collections({ stats, currency, opened, searching, loaded, children, onOpen, onChanged, onAdd, onImport, onEditions, onPrecon, onScan, onSelect, version }: {
+export function Collections({ stats, currency, opened, searching, loaded, children, onOpen, onChanged, onAdd, onImport, onEditions, onPrecon, onScan, onSelect, onAdvice, version }: {
   stats: Stats
   currency: Currency
   opened: Opened
@@ -20,6 +20,7 @@ export function Collections({ stats, currency, opened, searching, loaded, childr
   onOpen: (opened: Opened) => void
   onChanged: () => void
   onAdd: (deck: string) => void
+  onAdvice: (deck: number) => void
   onImport: (deck: string) => void
   onEditions: () => void
   onPrecon: () => void
@@ -83,7 +84,7 @@ export function Collections({ stats, currency, opened, searching, loaded, childr
                   </div>
                 )}
                 {deck && (
-                  <DeckActions deck={deck} version={version} onEditions={onEditions} onSelect={onSelect} onAdd={() => onAdd(deck.name)} onImport={() => onImport(deck.name)}
+                  <DeckActions deck={deck} version={version} onEditions={onEditions} onSelect={onSelect} onAdvice={() => onAdvice(deck.id)} onAdd={() => onAdd(deck.name)} onImport={() => onImport(deck.name)}
                     onChanged={onChanged} onDeleted={() => { onOpen(null); onChanged() }} />
                 )}
                 {deck && !deck.cards
@@ -128,9 +129,10 @@ function CreateDeck({ onCreated, onClose }: { onCreated: (id: number) => void; o
   )
 }
 
-function DeckActions({ deck, version, onAdd, onImport, onEditions, onSelect, onChanged, onDeleted }: {
+function DeckActions({ deck, version, onAdvice, onAdd, onImport, onEditions, onSelect, onChanged, onDeleted }: {
   deck: Deck
   version: number
+  onAdvice: () => void
   onAdd: () => void
   onImport: () => void
   onEditions: () => void
@@ -174,6 +176,7 @@ function DeckActions({ deck, version, onAdd, onImport, onEditions, onSelect, onC
       ) : (
         <>
           <button className="primary" onClick={onAdd}>Add cards</button>
+          {deck.cards > 0 && <button onClick={onAdvice}>Ask the advisor</button>}
           <button onClick={onImport}>Import a list</button>
           {deck.cards > 0 && <button onClick={() => setChoosing(true)}>{deck.commanders.length ? 'Change commander' : 'Choose commander'}</button>}
           {deck.cards > 0 && <button onClick={() => onSelect('move')}>Move cards</button>}

@@ -392,6 +392,31 @@ button.edition { align-self: start; padding: 0; text-align: left; font-weight: i
 .ask form { display: flex; align-items: end; gap: 0.5rem; padding: 0.75rem 1.25rem 1.25rem; }
 .ask textarea { flex: 1; resize: none; }
 
+.advisor { position: fixed; inset: 0; z-index: 11; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; background: rgb(4 5 7 / 0.93); backdrop-filter: blur(26px); animation: appear 0.25s; }
+.advisor[hidden] { display: none; }
+.advisor > * { width: min(54rem, 100%); margin-inline: auto; padding-inline: 1.25rem; }
+.advisor header { display: flex; align-items: center; padding-block: 1.25rem 0.5rem; }
+.advisor h2 { margin-right: auto; font: 400 2.5rem/1.15 var(--display); letter-spacing: -0.015em; }
+.advisor-decks { display: flex; gap: 0 1.5rem; overflow-x: auto; border-bottom: 1px solid var(--line); scrollbar-width: none; }
+.advisor-decks button { flex: none; padding-inline: 0; white-space: nowrap; color: var(--soft); border-bottom: 1px solid transparent; }
+.advisor-decks button[aria-pressed='true'] { color: var(--ink); border-bottom-color: var(--gold); }
+.advisor .log { padding-block: 1.5rem; }
+.advisor form { display: flex; align-items: end; gap: 0.5rem; padding-block: 0.75rem 0.25rem; }
+.advisor textarea { flex: 1; resize: none; }
+.advisor .hint { font-size: 0.875rem; }
+.advisor > .hint { max-width: none; padding-bottom: 1rem; }
+.advisor header button { white-space: nowrap; }
+.advice { font-size: 1.0625rem; line-height: 1.6; overflow-wrap: anywhere; }
+.advice > * + * { margin-top: 0.75rem; }
+.advice h3 { margin-top: 1.5rem; font: 400 1.5rem/1.3 var(--display); }
+.advice ul { display: grid; gap: 0.4rem; }
+.advice li { position: relative; padding-left: 1.1rem; }
+.advice li::before { content: ''; position: absolute; left: 0; top: 0.8em; width: 0.5rem; height: 1px; background: var(--gold); }
+.advice .named { color: var(--gold); }
+.advisor .results { margin-top: 1.75rem; }
+.advisor .results ul { grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); }
+.help { display: grid; justify-items: start; gap: 0.75rem; }
+
 @keyframes appear { from { opacity: 0; } }
 @keyframes arrive { from { opacity: 0; transform: rotateX(10deg) rotateY(-55deg) translateY(2rem); } }
 @keyframes slide { from { transform: translateX(3rem); opacity: 0; } }
@@ -411,10 +436,12 @@ button.edition { align-self: start; padding: 0; text-align: left; font-weight: i
   .top { flex-wrap: wrap; gap: 0.5rem 0.25rem; }
   .top::before { background: linear-gradient(#000 75%, transparent); }
   .logo { padding-right: 0; font-size: 1.5rem; }
-  .top input { order: 1; flex: 1 1 60%; max-width: none; margin: 0; }
-  .top .switch { order: 2; }
+  .top input { order: 1; flex: 1 1 7rem; min-width: 0; max-width: none; margin: 0; }
+  .top .switch { order: 3; }
+  .top .switch button { width: 2rem; }
+  .advisor h2 { font-size: 1.6rem; white-space: nowrap; }
   .top button { padding-inline: 0.5rem; }
-  .top .primary { margin-left: 0; padding-inline: 1rem; }
+  .top .primary { order: 2; margin-left: 0; padding-inline: 1rem; }
   .switch button { padding: 0; width: 2.5rem; }
   .hero { grid-template-columns: minmax(0, 1fr); min-height: 0; padding-block: 1.5rem 2.5rem; }
   .hero-card { order: -1; width: 100%; }

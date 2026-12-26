@@ -5,6 +5,7 @@ import {
   type Currency, type DayValue, type Entry, type Finish, type NameMatch, type Page,
   type Stats, type Status, type Wish,
 } from './api'
+import { Advisor } from './Advisor'
 import { Ask } from './Ask'
 import type { Draft } from './CardForm'
 import { Collections, type Opened } from './Collections'
@@ -50,6 +51,8 @@ export function App() {
   const [picked, setPicked] = useState<Picked>(new Map())
   const [message, setMessage] = useState('')
   const [asking, setAsking] = useState(false)
+  const [advised, setAdvised] = useState<number | null>(null) // the deck; 0 is all the cards
+  const [advising, setAdvising] = useState(false)
   const [editing, setEditing] = useState<Entry | null>(null)
   const [error, setError] = useState('')
   const reload = useCallback(() => setVersion((v) => v + 1), [])
@@ -215,6 +218,7 @@ export function App() {
           ))}
         </div>
         <button aria-expanded={asking} disabled={!ready} onClick={() => setAsking(!asking)}>Ask for cards</button>
+        <button aria-expanded={advising} disabled={!ready} onClick={() => setAdvising(true)}>Deck advisor</button>
         <button className="primary" disabled={!ready} onClick={() => setAdding({ draft: {} })}>Add cards</button>
       </header>
 
@@ -241,7 +245,8 @@ export function App() {
           <Collections stats={stats} currency={currency} opened={opened} searching={!!filters.q} loaded={!!page}
             onOpen={open} onChanged={reload} onAdd={(deck) => setAdding({ draft: { deck } })} onImport={setImporting}
             onEditions={() => setChangingEditions(true)} onPrecon={() => setAddingPrecon(true)}
-            version={version} onScan={() => (ON_PC ? setWithPhone('') : setScanning(''))} onSelect={select}>
+            version={version} onScan={() => (ON_PC ? setWithPhone('') : setScanning(''))} onSelect={select}
+            onAdvice={(deck) => { setAdvised(deck); setAdvising(true) }}>
             <search className="filters">
               <input type="search" className="list-search" value={filters.q} onChange={(e) => filter({ q: e.target.value })}
                 aria-label={`Search in ${listName}`} placeholder={`Search in ${listName}`} />
@@ -348,6 +353,15 @@ export function App() {
         },
       })}
         onClose={() => setAsking(false)} />
+      <Advisor open={advising} deck={advised} decks={decks} onPC={ON_PC} currency={currency}
+        onDeck={setAdvised} onClose={() => setAdvising(false)}
+        onAdd={(card) => setAdding({
+          card: { ...card, matched: card.name, lang: 'en' },
+          draft: {
+            card_id: card.card_id,
+            finish: (card.finishes.includes('nonfoil') ? 'nonfoil' : card.finishes.split(',')[0]) as Finish,
+          },
+        })} />
 
       {adding && <AddDialog currency={currency} locations={stats?.locations ?? []} decks={decks}
         initial={adding}

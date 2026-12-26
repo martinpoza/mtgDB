@@ -1,16 +1,17 @@
 import csv
 import io
+import json
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import access, analysis, ask, backup, catalog, collection, db, housekeeping, importer, market, phone, precons, prices, scan
+from . import access, advisor, analysis, ask, backup, catalog, collection, db, housekeeping, importer, market, phone, precons, prices, scan
 from .text import normalize
 
 # "function" saves before answering, so the page can ask for the new totals at once.
@@ -766,6 +767,60 @@ class Question(BaseModel):
 @app.post("/api/ask")
 def ask_for_cards(conn: Conn, body: Question):
     return ask.answer(conn, body.question)
+
+
+class Said(BaseModel):
+    model_config = {"populate_by_name": True}
+    who: Literal["you", "advisor"] = Field(alias="from")
+    text: str = Field(min_length=1, max_length=20_000)
+
+
+class Consultation(BaseModel):
+    deck: int | None = None
+    messages: list[Said] = Field(min_length=1, max_length=20)
+
+
+@app.post("/api/advisor")
+def consult(conn: Conn, body: Consultation):
+    """One JSON object per line: pieces of the text, then the cards it names, or an error."""
+    if body.messages[-1].who != "you":
+        raise HTTPException(422, "The last message must be a question")
+    if body.deck and not conn.execute("SELECT 1 FROM decks WHERE id = ?", (body.deck,)).fetchone():
+        raise HTTPException(404, "Deck not found")
+    text = advisor.prompt(conn, body.deck, [m.model_dump(by_alias=True) for m in body.messages])
+
+    def lines():
+        said = ""
+        try:
+            advisor.check()
+            advisor.reserve()
+            for piece in advisor.answer(text):
+                said += piece
+                yield json.dumps({"text": piece}) + "\n"
+        except advisor.Failed as error:
+            yield json.dumps({"error": str(error), "code": error.code}) + "\n"
+        own = db.connect()  # The one of the request is closed by now.
+        try:
+            yield json.dumps(advisor.mentioned(own, said, body.deck)) + "\n"
+        finally:
+            own.close()
+
+    return StreamingResponse(lines(), media_type="application/x-ndjson", headers={"X-Accel-Buffering": "no"})
+
+
+@app.post("/api/advisor/stop", status_code=204)
+def stop_advisor():
+    advisor.stop()
+
+
+@app.post("/api/advisor/sign-in", status_code=204)
+def sign_in_to_claude(request: Request):
+    if not access.is_local(request):
+        raise HTTPException(403, "Sign in from the PC where mtgDB runs")
+    try:
+        advisor.sign_in()
+    except advisor.Failed as error:
+        raise HTTPException(409, str(error)) from error
 
 
 # The built interface, when it exists. During development Vite serves it instead.

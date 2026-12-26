@@ -273,6 +273,7 @@ export interface CatalogCard {
   eur: number | null
   usd: number | null
   owned: number
+  note?: string // from the advisor
 }
 
 export type ResultGroup = { title: string; total: number; copies: number } & (
@@ -355,6 +356,11 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
   } catch {
     throw new Error('The mtgDB server is not responding. Check that it is still running.')
   }
+  await check(response, path)
+  return response.status === 204 ? (undefined as T) : response.json()
+}
+
+async function check(response: Response, path: string) {
   if (!response.ok) {
     if (response.status === 401 && path !== '/session') dispatchEvent(new Event(SIGNED_OUT))
     // The page is newer than the server that is still running behind it.
@@ -363,7 +369,23 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
     throw new ApiError(response.status,
       typeof detail === 'string' ? detail : `The server returned error ${response.status}`)
   }
-  return response.status === 204 ? (undefined as T) : response.json()
+}
+
+/** Sends something and gives each line of the answer as it arrives. */
+export async function stream<T>(path: string, body: unknown, onLine: (line: T) => void) {
+  const response = await fetch(`/api${path}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  }).catch(() => { throw new Error('The mtgDB server is not responding. Check that it is still running.') })
+  await check(response, path)
+  const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader()
+  let rest = ''
+  for (;;) {
+    const { done, value } = await reader.read().catch(() => { throw new Error('The connection was cut. Ask again.') })
+    if (done) return
+    const lines = (rest + value).split('\n')
+    rest = lines.pop()!
+    lines.filter(Boolean).forEach((line) => onLine(JSON.parse(line)))
+  }
 }
 
 export const plural = (count: number, word: string) => `${count.toLocaleString()} ${word}${count === 1 ? '' : 's'}`
