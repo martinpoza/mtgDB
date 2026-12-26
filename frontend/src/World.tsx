@@ -6,6 +6,10 @@ const LIGHT: Record<string, string> = { W: '255 224 163', U: '77 153 255', B: '1
 /** Only the picture of a card. */
 export const artOf = (image: string) => image.replace(/\/(normal|large|small)\//, '/art_crop/')
 
+/** The address of a picture that has to be drawn on a canvas. It differs from the one on the page,
+ *  whose copy was kept without permission to draw it. */
+export const drawable = (src: string) => `${src}${src.includes('?') ? '&' : '?'}share`
+
 /** The colors a deck really plays, and not those of one odd card. */
 export function colorsOf(summary: Summary) {
   const most = Math.max(...[...'WUBRG'].map((c) => summary.colors[c] ?? 0))

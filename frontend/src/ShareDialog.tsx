@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api, largeOf, money, type Currency, type Deck } from './api'
 import { Dialog } from './Dialog'
 import type { DeckCard } from './hands'
-import { artOf, colorsOf, lightOf } from './World'
+import { artOf, colorsOf, drawable, lightOf } from './World'
 
 const WIDE = 1200
 const TALL = 1500
@@ -13,8 +13,7 @@ const load = (src: string) => new Promise<HTMLImageElement | null>((done) => {
   image.crossOrigin = 'anonymous' // Without it, the picture could not be saved.
   image.onload = () => done(image)
   image.onerror = () => done(null)
-  // Another address than on the page, whose copy was kept without permission to draw it.
-  image.src = `${src}${src.includes('?') ? '&' : '?'}share`
+  image.src = drawable(src)
 })
 
 /** As Moxfield, Archidekt and mtgDB itself read it. */

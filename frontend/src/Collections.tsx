@@ -9,14 +9,16 @@ import { Practice } from './Practice'
 import type { Action } from './SelectionBar'
 import { ShareDialog } from './ShareDialog'
 import { setSound, slide, soundOn } from './sound'
-import { artOf, colorsOf, lightOf } from './World'
+import { colorsOf, lightOf } from './World'
 import { isStill, setMotion } from './motion'
 
 /** Which list is open: every card, the singles ('0'), or a deck id. */
 export type Opened = string | null
+/** A view of the collection that fills the screen. */
+export type View = 'museum' | 'galaxy' | 'wallpaper'
 
 /** One row for all cards, each deck and the singles. The open one shows its list, given as children. */
-export function Collections({ stats, currency, opened, searching, loaded, children, onOpen, onChanged, onAdd, onImport, onEditions, onPrecon, onScan, onSelect, onAdvice, onShowcase, version }: {
+export function Collections({ stats, currency, opened, searching, loaded, children, onOpen, onChanged, onAdd, onImport, onEditions, onPrecon, onScan, onSelect, onAdvice, onShowcase, onVisit, version }: {
   stats: Stats
   currency: Currency
   opened: Opened
@@ -28,6 +30,7 @@ export function Collections({ stats, currency, opened, searching, loaded, childr
   onAdd: (deck: string) => void
   onAdvice: (deck: number) => void
   onShowcase: (deck: string | null, name: string) => void
+  onVisit: (view: View) => void
   onImport: (deck: string) => void
   onEditions: () => void
   onPrecon: () => void
@@ -36,7 +39,6 @@ export function Collections({ stats, currency, opened, searching, loaded, childr
   version: number
 }) {
   const [creating, setCreating] = useState(false)
-  const [story, setStory] = useState(() => localStorage.getItem('decks-view') !== 'list')
   const [sound, setSoundShown] = useState(soundOn)
   const [motion, setMotionShown] = useState(() => !isStill())
   const open = useRef<HTMLLIElement>(null)
@@ -68,29 +70,30 @@ export function Collections({ stats, currency, opened, searching, loaded, childr
         <button className="primary" onClick={() => setCreating(true)}>Create deck</button>
       </header>
       <div className="collections-view">
-        {stats.decks.length > 0 && <button aria-pressed={story} onClick={() => {
-          localStorage.setItem('decks-view', story ? 'list' : 'story')
-          setStory(!story)
-        }}>{story ? 'Show as a simple list' : 'Show decks in large'}</button>}
-        {stats.cards > 0 && <button onClick={() => onShowcase(null, 'your collection')}>Showcase</button>}
+        {stats.cards > 0 && <>
+          <button onClick={() => onShowcase(null, 'your collection')}>Showcase</button>
+          <button onClick={() => onVisit('museum')}>Museum</button>
+          <button onClick={() => onVisit('galaxy')}>Galaxy</button>
+          <button onClick={() => onVisit('wallpaper')}>Wallpaper</button>
+        </>}
         <button aria-pressed={sound} onClick={() => { setSound(!sound); setSoundShown(!sound) }}>{sound ? 'Sound on' : 'Sound off'}</button>
         <button aria-pressed={motion} onClick={() => { setMotion(!motion); setMotionShown(!motion) }}>{motion ? 'Motion on' : 'Motion off'}</button>
       </div>
       <ul>
-        {rows.map(({ id, name, summary, deck }) => story && opened === null && deck?.face?.image ? (
-          <li key={id} className="chapter">
-            <Chapter deck={deck} currency={currency} onOpen={() => { slide(); onOpen(id) }} />
-          </li>
-        ) : (
-          <li key={id} ref={opened === id ? open : undefined}>
-            <button className="collection" aria-expanded={opened === id} onClick={() => { slide(); onOpen(opened === id ? null : id) }}>
+        {rows.map(({ id, name, summary, deck }) => (
+          <li key={id} id={`list-${id}`} ref={opened === id ? open : undefined}>
+            {opened === id && deck?.face?.image ? <Chapter deck={deck} currency={currency} onClose={() => {
+              slide()
+              onOpen(null)
+              requestAnimationFrame(() => document.getElementById(`list-${id}`)?.scrollIntoView({ block: 'center' }))
+            }} /> : <button className="collection" aria-expanded={opened === id} onClick={() => { slide(); onOpen(opened === id ? null : id) }}>
               <span className="collection-name">{name}<small>{plural(summary.cards, 'card')}</small></span>
               <span className="covers">
                 {summary.covers.map((c) => <img key={c} src={c.replace('/normal/', '/small/')} alt="" loading="lazy" />)}
               </span>
               <span className="collection-value">{money(summary[currency], currency)}</span>
               <Arrow />
-            </button>
+            </button>}
             {opened === id && (
               <div className="opened">
                 {!deck && (
@@ -126,27 +129,30 @@ export function Collections({ stats, currency, opened, searching, loaded, childr
   )
 }
 
-/** A deck on a whole screen, on the way down the page. */
-function Chapter({ deck, currency, onOpen }: { deck: Deck; currency: Currency; onOpen: () => void }) {
+/** Presents the open deck on a whole screen, over its own art. */
+function Chapter({ deck, currency, onClose }: { deck: Deck; currency: Currency; onClose: () => void }) {
   const colors = colorsOf(deck)
   return (
-    <button className="chapter-open" onClick={onOpen}
+    <section className="chapter" aria-label={deck.name}
       style={{ '--light': lightOf(colors), '--light-2': lightOf(colors, 1) } as CSSProperties}>
-      <img className="chapter-art" src={artOf(deck.face!.image)} alt="" loading="lazy" />
-      <span className="chapter-text">
-        <span className="chapter-name">{deck.name}</span>
+      <div className="chapter-text">
+        <h3 className="chapter-name">{deck.name}</h3>
         {deck.commanders.length > 0 && <span className="lit">{deck.face!.name}</span>}
         <span className="chapter-facts">
           <span>{plural(deck.cards, 'card')}</span>
           {[...colors].map((c) => <img key={c} src={`https://svgs.scryfall.io/card-symbols/${c}.svg`} alt="" width="22" height="22" />)}
         </span>
         <span className="chapter-value">{money(deck[currency], currency)}</span>
-        <span className="chapter-go">Open the deck <Arrow /></span>
-      </span>
-      <span className="chapter-cards">
-        {deck.covers.map((c) => <img key={c} src={c} alt="" loading="lazy" />)}
-      </span>
-    </button>
+        <div className="chapter-go">
+          <button onClick={(e) => e.currentTarget.closest('li')!.querySelector('.opened')!
+            .scrollIntoView({ behavior: isStill() ? 'auto' : 'smooth' })}>See the cards <Arrow /></button>
+          <button className="quiet" onClick={onClose}>Close the deck</button>
+        </div>
+      </div>
+      <div className="chapter-cards">
+        {deck.covers.map((c) => <img key={c} src={c} alt="" />)}
+      </div>
+    </section>
   )
 }
 

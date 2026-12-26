@@ -24,6 +24,9 @@ Catalog for a Magic: The Gathering collection. It runs on your own PC and uses c
 - Finds the known combos of a deck, and those that are one card away, with the price of that card.
 - Makes a picture of a deck to send to your friends, and copies its list.
 - Shows each deck with the art of its commander, lets you turn a card in your hand, and has a full-screen showcase of your best cards.
+- Hangs the art of your cards in a museum to walk through, with a room for each artist.
+- Turns your collection into a galaxy to fly through, where every bright star is a card.
+- Fills a spare screen with the time, a card of the day and the value of your collection.
 - Keeps a wishlist with target prices, lists your spare copies and says whether a trade is fair.
 - Shows how much of each set you have and what it costs to finish it.
 - Makes backups by itself and lets you go back to any of them.
@@ -64,6 +67,14 @@ Claude can be wrong about a rule or a card, so check before you buy.
 ## Motion and sound
 
 Under **Decks and singles**, **Motion on/off** decides whether the page moves. Until you choose, it follows your computer: Windows calls it *Animation effects*. **Sound on/off** adds soft card sounds and a quiet background tone. It starts off.
+
+## Museum, galaxy and wallpaper
+
+They are under **Decks and singles**, next to **Showcase**.
+
+- **Museum:** click a picture or the floor to walk there, and the picture in front to open its card. The arrow keys also walk, and **Guided tour** walks for you.
+- **Galaxy:** each color has an arm, and bigger stars are worth more. Click a star to fly to its card. Choose a deck to see it as a constellation.
+- **Wallpaper:** to leave it on another screen, open http://localhost:8000/#wallpaper there, or your phone address ending in `/#wallpaper`.
 
 ## Combos
 

@@ -64,6 +64,8 @@ def test_cards_and_face_of_a_deck(client, service):  # noqa: F811
     client.put(f"/api/decks/{deck}/commander", json={"oracle_ids": ["chief"]})
     cards = client.get(f"/api/decks/{deck}/cards").json()
     assert [(c["name"], c["quantity"], c["commander"], c["cmc"]) for c in cards] == [("Chief", 1, 1, 1), ("Gem", 2, 0, 1)]
+    add(client, card_id="scepter")
+    assert [c["name"] for c in client.get("/api/collection/cards").json()] == ["Chief", "Gem", "Scepter"]
     face = client.get("/api/collection/stats").json()["decks"][0]["face"]
     assert face == {"name": "Chief", "artist": "Ana", "image": "http://img/chief"}
     assert client.get("/api/decks/99/cards").status_code == 404

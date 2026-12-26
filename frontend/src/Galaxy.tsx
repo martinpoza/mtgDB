@@ -112,15 +112,19 @@ function brightness(counts: Record<string, number> | undefined, focus: string) {
 }
 
 /** A galaxy with one arm for each color of mana, which follows the mouse. */
-export function Galaxy({ counts, focus, panel }: {
+export function Galaxy({ counts, focus, panel, paused }: {
   counts: Record<string, number> | undefined
   focus: string
   panel: boolean // Whether the side panel covers part of the page.
+  paused: boolean // Something covers all of it.
 }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const wanted = useRef(brightness(counts, focus))
   const repaint = useRef(() => {})
   const covered = useRef(panel)
+  const hidden = useRef(paused)
+  const restart = useRef(() => {})
+  useEffect(() => { hidden.current = paused; restart.current() }, [paused])
 
   useEffect(() => {
     wanted.current = brightness(counts, focus)
@@ -198,6 +202,7 @@ export function Galaxy({ counts, focus, panel }: {
     }
     function start() {
       cancelAnimationFrame(frame)
+      if (hidden.current) return
       if (isStill()) { target.x = target.y = target.push = 0; draw(1) }
       else if (!document.hidden) { before = performance.now(); frame = requestAnimationFrame(loop) }
     }
@@ -216,6 +221,7 @@ export function Galaxy({ counts, focus, panel }: {
     const leave = () => { target.push = 0 }
     const scrolled = () => { if (isStill()) draw(1) }
     repaint.current = scrolled
+    restart.current = start
     resize()
     start()
     addEventListener('resize', resize)

@@ -171,6 +171,12 @@ def list_collection(
     return collection.search(conn, filters, sort, limit, offset)
 
 
+@app.get("/api/collection/cards")
+def every_card(conn: Conn):
+    """The whole collection at once, for the museum and the galaxy."""
+    return collection.cards_of(conn)
+
+
 @app.get("/api/editions")
 def editions(conn: Conn, filters: Filters):
     return collection.editions(conn, filters)

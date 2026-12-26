@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type PointerEvent } from 'react'
 import { AddDialog } from './AddDialog'
 import {
   api, CONDITIONS, FINISHES, markLoaded, money, OUTDATED, plural,
@@ -8,7 +8,7 @@ import {
 import { Advisor } from './Advisor'
 import { Ask } from './Ask'
 import type { Draft } from './CardForm'
-import { Collections, type Opened } from './Collections'
+import { Collections, type Opened, type View } from './Collections'
 import { EditionsDialog } from './EditionsDialog'
 import { EditDialog } from './EditDialog'
 import { Extras } from './Extras'
@@ -25,8 +25,13 @@ import { ScanDialog } from './ScanDialog'
 import { SelectionBar, type Action, type Picked } from './SelectionBar'
 import { Showcase } from './Showcase'
 import { slide } from './sound'
+import { Wallpaper } from './Wallpaper'
 import { fulfil } from './WishlistPanel'
 import { colorsOf, World } from './World'
+
+// Their 3D code is only downloaded when they are opened.
+const Museum = lazy(() => import('./Museum'))
+const CardGalaxy = lazy(() => import('./CardGalaxy'))
 
 const NO_FILTERS = { q: '', color: '', rarity: '', set_code: '', location: '', unconfirmed: false }
 const PAGE_SIZE = 60
@@ -61,6 +66,8 @@ export function App() {
   const [holding, setHolding] = useState<Entry | null>(null)
   const [editing, setEditing] = useState<Entry | null>(null)
   const [showing, setShowing] = useState<{ deck: string | null; name: string } | null>(null)
+  const [view, setView] = useState<View | null>(() => (location.hash === '#wallpaper' ? 'wallpaper' : null))
+  const [around, setAround] = useState<Entry[] | null>(null) // the cards next to the held one, when not from the list
   const [error, setError] = useState('')
   const reload = useCallback(() => setVersion((v) => v + 1), [])
 
@@ -153,7 +160,16 @@ export function App() {
 
   function hold(entry: Entry) {
     slide()
-    flyOut(() => setHolding(entry))
+    flyOut(() => { setAround(null); setHolding(entry) })
+  }
+  /** From the museum or the galaxy, which may be older than the last changes. */
+  async function holdFrom(entry: Entry, list: Entry[]) {
+    const now = await api<Entry[]>('/collection/cards').then((cards) => new Map(cards.map((c) => [c.id, c])), () => null)
+    const fresh = now ? now.get(entry.id) : entry
+    if (!fresh) return
+    slide()
+    setAround(now ? list.flatMap((c) => now.get(c.id) ?? []) : list)
+    setHolding(fresh)
   }
   const putBack = () => flyHome(() => { setHolding(null); setEditing(null) })
 
@@ -222,8 +238,8 @@ export function App() {
   return (
     <div className={asking ? 'app with-panel' : 'app'} onPointerMove={shine}
       onClickCapture={(e) => notePress(e.target)}>
-      <Galaxy counts={stats?.colors} focus={mood} panel={asking} />
-      <World deck={openDeck} />
+      <Galaxy counts={stats?.colors} focus={mood} panel={asking} paused={!!view || !!showing} />
+      <World deck={view || showing ? undefined : openDeck} />
       <header className="top">
         <strong className="logo">mtgDB</strong>
         <input type="search" aria-label="Search your collection" placeholder="Search your cards by name, type, deck or note"
@@ -264,6 +280,7 @@ export function App() {
             onEditions={() => setChangingEditions(true)} onPrecon={() => setAddingPrecon(true)}
             version={version} onScan={() => (ON_PC ? setWithPhone('') : setScanning(''))} onSelect={select}
             onShowcase={(deck, name) => setShowing({ deck, name })}
+            onVisit={(to) => { slide(); setView(to) }}
             onAdvice={(deck) => { setAdvised(deck); setAdvising(true) }}>
             <search className="filters">
               <input type="search" className="list-search" value={filters.q} onChange={(e) => filter({ q: e.target.value })}
@@ -410,7 +427,12 @@ export function App() {
         onDone={(text) => { select(null); changed(text) }} />}
       {message && <p className="toast" role="status">{message}</p>}
       {showing && <Showcase {...showing} currency={currency} onClose={() => setShowing(null)} />}
-      {holding && <Holder entry={holding} list={page?.items ?? []} currency={currency} onChange={setHolding}
+      <Suspense fallback={<p className="toast" role="status">Opening…</p>}>
+        {view === 'museum' && <Museum currency={currency} covered={!!holding || !!editing} onOpen={holdFrom} onClose={() => setView(null)} />}
+        {view === 'galaxy' && <CardGalaxy currency={currency} covered={!!holding || !!editing} onOpen={holdFrom} onClose={() => setView(null)} />}
+      </Suspense>
+      {view === 'wallpaper' && <Wallpaper stats={stats} history={history} currency={currency} onRefresh={reload} onClose={() => setView(null)} />}
+      {holding && <Holder entry={holding} list={around ?? page?.items ?? []} currency={currency} onChange={setHolding}
         onEdit={() => setEditing(holding)} onClose={putBack} />}
       {editing && <EditDialog key={editing.id} entry={editing} currency={currency}
         locations={stats?.locations ?? []} decks={decks} onClose={() => setEditing(null)} onCommander={reload}

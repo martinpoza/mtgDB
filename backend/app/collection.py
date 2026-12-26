@@ -271,11 +271,11 @@ def decks(conn: sqlite3.Connection) -> list[dict]:
              **summary(conn, "WHERE e.deck_id = ?", (d["id"],), d["commander"])} for d in rows]
 
 
-def cards_of(conn: sqlite3.Connection, deck: int) -> list[dict]:
-    """Every entry of a deck, the commander first and then the most valuable."""
+def cards_of(conn: sqlite3.Connection, deck: int | None = None) -> list[dict]:
+    """Every entry of a deck, or of the collection: the commanders first and then the most valuable."""
     source = ENTRY.replace("SELECT e.id,", "SELECT e.id, c.cmc,", 1)
     return [dict(r) for r in conn.execute(
-        f"{source} WHERE e.deck_id = ? ORDER BY commander DESC, eur DESC NULLS LAST, e.id", (deck,))]
+        f"{source} WHERE ? IS NULL OR e.deck_id = ? ORDER BY commander DESC, eur DESC NULLS LAST, e.id", (deck, deck))]
 
 
 def delete_deck(conn: sqlite3.Connection, id: int) -> bool:
