@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { isStill } from './motion'
 
 // One arm for each color of mana, as RGB from 0 to 1.
 const ARMS: [string, number[]][] = [
@@ -160,7 +161,6 @@ export function Galaxy({ counts, focus, panel }: {
     const uniform = Object.fromEntries(['time', 'scroll', 'aspect', 'scale', 'push', 'mouse', 'center', 'glow']
       .map((n) => [n, gl.getUniformLocation(program, n)]))
 
-    const still = matchMedia('(prefers-reduced-motion: reduce)')
     const glow = [...wanted.current]
     const target = { x: 0, y: 0, push: 0 }
     const now = { x: 0, y: 0, push: 0, scroll: 0, center: 0.12 }
@@ -198,23 +198,23 @@ export function Galaxy({ counts, focus, panel }: {
     }
     function start() {
       cancelAnimationFrame(frame)
-      if (still.matches) { target.x = target.y = target.push = 0; draw(1) }
+      if (isStill()) { target.x = target.y = target.push = 0; draw(1) }
       else if (!document.hidden) { before = performance.now(); frame = requestAnimationFrame(loop) }
     }
     function resize() {
       element.width = Math.round(innerWidth * ratio)
       element.height = Math.round(innerHeight * ratio)
       gl!.viewport(0, 0, element.width, element.height)
-      draw(still.matches ? 1 : 0)
+      draw(isStill() ? 1 : 0)
     }
     function move(event: globalThis.PointerEvent) {
-      if (still.matches || event.pointerType === 'touch') return
+      if (isStill() || event.pointerType === 'touch') return
       target.x = (event.clientX / innerWidth) * 2 - 1
       target.y = 1 - (event.clientY / innerHeight) * 2
       target.push = 1
     }
     const leave = () => { target.push = 0 }
-    const scrolled = () => { if (still.matches) draw(1) }
+    const scrolled = () => { if (isStill()) draw(1) }
     repaint.current = scrolled
     resize()
     start()
@@ -223,7 +223,7 @@ export function Galaxy({ counts, focus, panel }: {
     addEventListener('scroll', scrolled, { passive: true })
     document.documentElement.addEventListener('pointerleave', leave)
     document.addEventListener('visibilitychange', start)
-    still.addEventListener('change', start)
+    addEventListener('motion', start)
     return () => {
       cancelAnimationFrame(frame)
       removeEventListener('resize', resize)
@@ -231,7 +231,7 @@ export function Galaxy({ counts, focus, panel }: {
       removeEventListener('scroll', scrolled)
       document.documentElement.removeEventListener('pointerleave', leave)
       document.removeEventListener('visibilitychange', start)
-      still.removeEventListener('change', start)
+      removeEventListener('motion', start)
     }
   }, [])
 

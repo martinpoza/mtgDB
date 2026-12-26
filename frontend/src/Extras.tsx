@@ -9,6 +9,7 @@ import { PricesPanel } from './PricesPanel'
 import { SetsPanel } from './SetsPanel'
 import { TradesPanel } from './TradesPanel'
 import { WishlistPanel } from './WishlistPanel'
+import { isStill } from './motion'
 
 export interface PanelProps {
   currency: Currency
@@ -32,7 +33,7 @@ export function Extras({ stats, currency, version, onChanged, onCards, onFind, o
     api<Wish[]>('/wishlist').then((w) => setReached(w.filter((x) => x.reached).length)).catch(() => {})
   }, [version])
   useEffect(() => {
-    const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+    const still = isStill()
     open.current?.scrollIntoView({ block: 'start', behavior: still ? 'auto' : 'smooth' })
   }, [opened])
 

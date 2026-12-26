@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import access, advisor, analysis, ask, backup, catalog, collection, db, housekeeping, importer, market, phone, precons, prices, scan
+from . import access, advisor, analysis, ask, backup, catalog, collection, combos, db, housekeeping, importer, market, phone, precons, prices, scan
 from .text import normalize
 
 # "function" saves before answering, so the page can ask for the new totals at once.
@@ -380,6 +380,24 @@ def analyse_deck(conn: Conn, deck_id: int):
     if not (result := analysis.analyse(conn, deck_id)):
         raise HTTPException(404, "Deck not found")
     return result
+
+
+@app.get("/api/decks/{deck_id}/cards")
+def deck_cards(conn: Conn, deck_id: int):
+    if not conn.execute("SELECT 1 FROM decks WHERE id = ?", (deck_id,)).fetchone():
+        raise HTTPException(404, "Deck not found")
+    return collection.cards_of(conn, deck_id)
+
+
+@app.get("/api/decks/{deck_id}/combos")
+def deck_combos(conn: Conn, deck_id: int):
+    try:
+        found = combos.of_deck(conn, deck_id)
+    except combos.Failed as error:
+        raise HTTPException(502, str(error)) from error
+    if found is None:
+        raise HTTPException(404, "Deck not found")
+    return found
 
 
 class Commander(BaseModel):

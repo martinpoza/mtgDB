@@ -1,16 +1,22 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
 import { api, money, plural, type Currency, type Deck, type Stats, type Summary } from './api'
 import { CommanderDialog } from './CommanderDialog'
+import { Combos } from './Combos'
 import { DeckAnalysis } from './DeckAnalysis'
 import { Dialog } from './Dialog'
 import { Arrow } from './MoveMenu'
+import { Practice } from './Practice'
 import type { Action } from './SelectionBar'
+import { ShareDialog } from './ShareDialog'
+import { setSound, slide, soundOn } from './sound'
+import { artOf, colorsOf, lightOf } from './World'
+import { isStill, setMotion } from './motion'
 
 /** Which list is open: every card, the singles ('0'), or a deck id. */
 export type Opened = string | null
 
 /** One row for all cards, each deck and the singles. The open one shows its list, given as children. */
-export function Collections({ stats, currency, opened, searching, loaded, children, onOpen, onChanged, onAdd, onImport, onEditions, onPrecon, onScan, onSelect, onAdvice, version }: {
+export function Collections({ stats, currency, opened, searching, loaded, children, onOpen, onChanged, onAdd, onImport, onEditions, onPrecon, onScan, onSelect, onAdvice, onShowcase, version }: {
   stats: Stats
   currency: Currency
   opened: Opened
@@ -21,6 +27,7 @@ export function Collections({ stats, currency, opened, searching, loaded, childr
   onChanged: () => void
   onAdd: (deck: string) => void
   onAdvice: (deck: number) => void
+  onShowcase: (deck: string | null, name: string) => void
   onImport: (deck: string) => void
   onEditions: () => void
   onPrecon: () => void
@@ -29,6 +36,9 @@ export function Collections({ stats, currency, opened, searching, loaded, childr
   version: number
 }) {
   const [creating, setCreating] = useState(false)
+  const [story, setStory] = useState(() => localStorage.getItem('decks-view') !== 'list')
+  const [sound, setSoundShown] = useState(soundOn)
+  const [motion, setMotionShown] = useState(() => !isStill())
   const open = useRef<HTMLLIElement>(null)
 
   const rows: { id: string; name: string; summary: Summary; deck?: Deck }[] = [
@@ -44,7 +54,7 @@ export function Collections({ stats, currency, opened, searching, loaded, childr
     if (opened === null) return
     // Writing in the search of the list should not move the page.
     if (document.activeElement?.matches('input') && open.current?.contains(document.activeElement)) return
-    const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+    const still = isStill()
     open.current?.scrollIntoView({ block: 'start', behavior: still ? 'auto' : 'smooth' })
   }, [opened, searching, loaded, listed])
 
@@ -57,10 +67,23 @@ export function Collections({ stats, currency, opened, searching, loaded, childr
         <button onClick={() => onImport('')}>Import a list</button>
         <button className="primary" onClick={() => setCreating(true)}>Create deck</button>
       </header>
+      <div className="collections-view">
+        {stats.decks.length > 0 && <button aria-pressed={story} onClick={() => {
+          localStorage.setItem('decks-view', story ? 'list' : 'story')
+          setStory(!story)
+        }}>{story ? 'Show as a simple list' : 'Show decks in large'}</button>}
+        {stats.cards > 0 && <button onClick={() => onShowcase(null, 'your collection')}>Showcase</button>}
+        <button aria-pressed={sound} onClick={() => { setSound(!sound); setSoundShown(!sound) }}>{sound ? 'Sound on' : 'Sound off'}</button>
+        <button aria-pressed={motion} onClick={() => { setMotion(!motion); setMotionShown(!motion) }}>{motion ? 'Motion on' : 'Motion off'}</button>
+      </div>
       <ul>
-        {rows.map(({ id, name, summary, deck }) => (
+        {rows.map(({ id, name, summary, deck }) => story && opened === null && deck?.face?.image ? (
+          <li key={id} className="chapter">
+            <Chapter deck={deck} currency={currency} onOpen={() => { slide(); onOpen(id) }} />
+          </li>
+        ) : (
           <li key={id} ref={opened === id ? open : undefined}>
-            <button className="collection" aria-expanded={opened === id} onClick={() => onOpen(opened === id ? null : id)}>
+            <button className="collection" aria-expanded={opened === id} onClick={() => { slide(); onOpen(opened === id ? null : id) }}>
               <span className="collection-name">{name}<small>{plural(summary.cards, 'card')}</small></span>
               <span className="covers">
                 {summary.covers.map((c) => <img key={c} src={c.replace('/normal/', '/small/')} alt="" loading="lazy" />)}
@@ -84,11 +107,12 @@ export function Collections({ stats, currency, opened, searching, loaded, childr
                   </div>
                 )}
                 {deck && (
-                  <DeckActions deck={deck} version={version} onEditions={onEditions} onSelect={onSelect} onAdvice={() => onAdvice(deck.id)} onAdd={() => onAdd(deck.name)} onImport={() => onImport(deck.name)}
+                  <DeckActions deck={deck} version={version} currency={currency} onShowcase={() => onShowcase(String(deck.id), deck.name)} onEditions={onEditions} onSelect={onSelect} onAdvice={() => onAdvice(deck.id)} onAdd={() => onAdd(deck.name)} onImport={() => onImport(deck.name)}
                     onChanged={onChanged} onDeleted={() => { onOpen(null); onChanged() }} />
                 )}
                 {deck && !deck.cards
                   ? <p className="empty">This deck is empty. Add its cards one by one, or import a list.</p> : children}
+                {!!deck?.face?.artist && <p className="credit">Background: {deck.face.name}, art by {deck.face.artist}</p>}
               </div>
             )}
           </li>
@@ -99,6 +123,30 @@ export function Collections({ stats, currency, opened, searching, loaded, childr
           onCreated={(id) => { setCreating(false); onChanged(); onOpen(String(id)) }} />
       )}
     </section>
+  )
+}
+
+/** A deck on a whole screen, on the way down the page. */
+function Chapter({ deck, currency, onOpen }: { deck: Deck; currency: Currency; onOpen: () => void }) {
+  const colors = colorsOf(deck)
+  return (
+    <button className="chapter-open" onClick={onOpen}
+      style={{ '--light': lightOf(colors), '--light-2': lightOf(colors, 1) } as CSSProperties}>
+      <img className="chapter-art" src={artOf(deck.face!.image)} alt="" loading="lazy" />
+      <span className="chapter-text">
+        <span className="chapter-name">{deck.name}</span>
+        {deck.commanders.length > 0 && <span className="lit">{deck.face!.name}</span>}
+        <span className="chapter-facts">
+          <span>{plural(deck.cards, 'card')}</span>
+          {[...colors].map((c) => <img key={c} src={`https://svgs.scryfall.io/card-symbols/${c}.svg`} alt="" width="22" height="22" />)}
+        </span>
+        <span className="chapter-value">{money(deck[currency], currency)}</span>
+        <span className="chapter-go">Open the deck <Arrow /></span>
+      </span>
+      <span className="chapter-cards">
+        {deck.covers.map((c) => <img key={c} src={c} alt="" loading="lazy" />)}
+      </span>
+    </button>
   )
 }
 
@@ -129,9 +177,11 @@ function CreateDeck({ onCreated, onClose }: { onCreated: (id: number) => void; o
   )
 }
 
-function DeckActions({ deck, version, onAdvice, onAdd, onImport, onEditions, onSelect, onChanged, onDeleted }: {
+function DeckActions({ deck, version, currency, onShowcase, onAdvice, onAdd, onImport, onEditions, onSelect, onChanged, onDeleted }: {
   deck: Deck
   version: number
+  currency: Currency
+  onShowcase: () => void
   onAdvice: () => void
   onAdd: () => void
   onImport: () => void
@@ -142,6 +192,9 @@ function DeckActions({ deck, version, onAdvice, onAdd, onImport, onEditions, onS
 }) {
   const [choosing, setChoosing] = useState(false)
   const [analysing, setAnalysing] = useState(false)
+  const [combos, setCombos] = useState(false)
+  const [practising, setPractising] = useState(false)
+  const [sharing, setSharing] = useState(false)
   const [mode, setMode] = useState<'rename' | 'delete' | null>(null)
   const [name, setName] = useState(deck.name)
   const [error, setError] = useState('')
@@ -159,6 +212,16 @@ function DeckActions({ deck, version, onAdvice, onAdd, onImport, onEditions, onS
 
   return (
     <>
+    {deck.cards > 0 && (
+      <div className="deck-actions deck-tools">
+        <button onClick={() => setPractising(true)}>Practice hands</button>
+        <button aria-expanded={combos} onClick={() => setCombos(!combos)}>Find combos</button>
+        <button onClick={onAdvice}>Ask the advisor</button>
+        <button aria-expanded={analysing} onClick={() => setAnalysing(!analysing)}>Analyse</button>
+        <button onClick={onShowcase}>Showcase</button>
+        <button onClick={() => setSharing(true)}>Share</button>
+      </div>
+    )}
     <div className="deck-actions">
       {mode === 'rename' ? (
         <form onSubmit={(e) => { e.preventDefault(); send('PATCH', onChanged, { name }) }}>
@@ -176,13 +239,11 @@ function DeckActions({ deck, version, onAdvice, onAdd, onImport, onEditions, onS
       ) : (
         <>
           <button className="primary" onClick={onAdd}>Add cards</button>
-          {deck.cards > 0 && <button onClick={onAdvice}>Ask the advisor</button>}
           <button onClick={onImport}>Import a list</button>
           {deck.cards > 0 && <button onClick={() => setChoosing(true)}>{deck.commanders.length ? 'Change commander' : 'Choose commander'}</button>}
           {deck.cards > 0 && <button onClick={() => onSelect('move')}>Move cards</button>}
           {deck.cards > 0 && <button onClick={() => onSelect('remove')}>Remove cards</button>}
           {deck.cards > 0 && <button onClick={onEditions}>Change editions</button>}
-          {deck.cards > 0 && <button aria-expanded={analysing} onClick={() => setAnalysing(!analysing)}>Analyse</button>}
           <button className="quiet" onClick={() => { setName(deck.name); setMode('rename') }}>Rename</button>
           <button className="quiet" onClick={() => setMode('delete')}>Delete deck</button>
         </>
@@ -191,6 +252,9 @@ function DeckActions({ deck, version, onAdvice, onAdd, onImport, onEditions, onS
     </div>
     {choosing && <CommanderDialog deck={deck} onClose={() => setChoosing(false)}
       onChosen={() => { setChoosing(false); onChanged() }} />}
+    {practising && <Practice deck={deck} onClose={() => setPractising(false)} />}
+    {sharing && <ShareDialog deck={deck} currency={currency} onClose={() => setSharing(false)} />}
+    {combos && deck.cards > 0 && <Combos deck={deck.id} version={version} currency={currency} />}
     {analysing && deck.cards > 0 && <DeckAnalysis deck={deck.id} version={version} onChanged={onChanged} />}
     </>
   )

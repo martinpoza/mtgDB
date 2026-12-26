@@ -417,6 +417,131 @@ button.edition { align-self: start; padding: 0; text-align: left; font-weight: i
 .advisor .results ul { grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); }
 .help { display: grid; justify-items: start; gap: 0.75rem; }
 
+.credit { color: var(--soft); font-size: 0.875rem; }
+
+/* The world of the open deck: its art behind everything, and the light of its colors */
+.world { position: fixed; inset: 0; z-index: -1; opacity: 0; overflow: hidden; pointer-events: none; }
+.world-art { position: absolute; inset: 0; opacity: 0.42; animation: appear 1.4s ease-out;
+  mask-image: linear-gradient(90deg, transparent 4%, #000 60%), linear-gradient(#000 45%, transparent 96%); mask-composite: intersect; }
+.world-art img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 25%; animation: drift 48s ease-in-out infinite alternate; }
+.world:has(img)::after { content: ''; position: absolute; inset: 0; background: radial-gradient(60% 55% at 88% 12%, rgb(var(--light) / 0.17), transparent), radial-gradient(50% 50% at 6% 96%, rgb(var(--light-2) / 0.13), transparent), linear-gradient(rgb(0 0 0 / 0.1), rgb(0 0 0 / 0.5)); }
+
+/* Decks in large, one after another */
+.collections-view { display: flex; flex-wrap: wrap; gap: 0 1.5rem; padding-bottom: 1rem; }
+.collections-view button { padding-inline: 0; color: var(--soft); }
+.collections-view button:hover { color: var(--gold); }
+.deck-tools { padding-bottom: 0; }
+.deck-tools button { color: var(--gold); }
+.deck-tools button:first-child, .deck-tools + .deck-actions button.quiet { padding-left: 0; }
+.chapter-open { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); align-items: center; gap: 2rem 4rem; width: 100%; min-height: min(88svh, 54rem); padding: 3.5rem 0; text-align: left; font-weight: inherit; }
+.chapter-open:hover:not(:disabled) { color: inherit; text-shadow: inherit; }
+.chapter-art { position: absolute; z-index: -1; inset: 0 calc(var(--gutter) * -1); width: calc(100% + var(--gutter) * 2); max-width: none; height: 100%; object-fit: cover; object-position: 50% 25%; opacity: 0.36;
+  mask-image: linear-gradient(90deg, transparent 8%, #000 55%, transparent 100%), linear-gradient(transparent, #000 25%, #000 70%, transparent); mask-composite: intersect; }
+.chapter-open::before { content: ''; position: absolute; z-index: -1; inset: 0 calc(var(--gutter) * -1); background: radial-gradient(45% 60% at 74% 50%, rgb(var(--light) / 0.2), transparent), radial-gradient(35% 50% at 20% 85%, rgb(var(--light-2) / 0.12), transparent); }
+.chapter-text { display: grid; gap: 0.5rem; justify-items: start; font-size: 1.25rem; }
+.chapter-name { font: 400 clamp(2.75rem, 6.4vw, 6.25rem)/1.02 var(--display); letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.chapter-facts { display: flex; align-items: center; gap: 0.5rem; color: var(--soft); }
+.chapter-facts > span { margin-right: 0.5rem; }
+.chapter-value { margin-top: 1rem; font: 400 clamp(1.75rem, 3vw, 2.75rem)/1.2 var(--display); }
+.chapter-go { display: flex; align-items: center; gap: 0.75rem; margin-top: 1rem; padding-bottom: 0.3rem; border-bottom: 1px solid var(--line); font-size: 1.0625rem; transition: border-color 0.3s, color 0.3s; }
+.chapter-open:hover .chapter-go { color: var(--gold); border-color: var(--gold); }
+.chapter-cards { display: grid; grid-template-columns: 1.62fr 1fr; grid-template-rows: auto auto; align-items: center; gap: 1rem; perspective: 1400px; }
+.chapter-cards img { width: 100%; aspect-ratio: 488 / 680; border-radius: 4.75% / 3.5%; object-fit: cover; box-shadow: 0 24px 70px rgb(0 0 0 / 0.75); }
+.chapter-cards img:first-child { grid-row: 1 / 3; }
+@supports (animation-timeline: view()) {
+  .chapter-text, .chapter-cards img { animation: rise linear both; animation-timeline: view(); animation-range: entry 15% cover 42%; }
+  .chapter-cards img:first-child { animation-name: turn-in; }
+  .chapter-cards img:nth-child(3) { animation-range: entry 30% cover 50%; }
+  .chapter-art { animation: pass linear both; animation-timeline: view(); }
+}
+
+/* One card in the hand */
+#holder, #showcase, #practice { position: fixed; inset: 0; width: 100vw; max-width: none; height: 100dvh; max-height: none; margin: 0; border: 0; border-radius: 0; box-shadow: none; overflow: hidden; }
+#holder { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); align-items: center; gap: 2rem 4rem; padding: 4.5rem clamp(1.25rem, 6vw, 7rem) 3rem; background: rgb(3 3 4 / 0.985); }
+#holder::backdrop, #showcase::backdrop, #practice::backdrop { background: none; }
+#holder::before { content: ''; position: absolute; inset: 0; z-index: -1; background: radial-gradient(50% 65% at 30% 50%, rgb(var(--light) / 0.24), transparent); }
+.holder-art { position: absolute; z-index: -2; inset: 0; width: 100%; max-width: none; height: 100%; object-fit: cover; opacity: 0.14; animation: dim 0.8s ease-out; mask-image: radial-gradient(90% 90% at 30% 50%, #000, transparent); }
+.holder-stage { display: grid; place-items: center; }
+.held { width: min(29rem, 76svh * 488 / 680, 100%); aspect-ratio: 488 / 680; perspective: 1500px; cursor: grab; touch-action: pan-y; user-select: none; view-transition-name: held-card; }
+.held:active { cursor: grabbing; }
+.held-card { position: relative; width: 100%; height: 100%; transform-style: preserve-3d; transform: rotateX(var(--tip, 0deg)) rotateY(var(--turn, 0deg)); }
+.side { position: absolute; inset: 0; display: grid; place-items: center; border-radius: 4.75% / 3.5%; overflow: hidden; backface-visibility: hidden; background: #111; box-shadow: 0 40px 120px rgb(0 0 0 / 0.8); }
+.side img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.side.foil::after { opacity: 0.2; }
+.back { transform: rotateY(180deg); background: radial-gradient(circle at 50% 45%, #2a2216, #0a0806 70%); }
+.back::before { content: ''; position: absolute; inset: 5%; border: 1px solid rgb(227 199 149 / 0.5); border-radius: 3% / 2.2%; }
+.back b { font: 400 3rem/1 var(--display); color: var(--gold); }
+.holder-text { display: grid; gap: 0.35rem; align-content: center; max-height: 100%; overflow-y: auto; }
+#holder h2, #showcase h2 { font: 400 clamp(2rem, 4vw, 3.75rem)/1.08 var(--display); letter-spacing: -0.015em; overflow-wrap: anywhere; }
+.holder-price { margin-block: 0.25rem 0.75rem; font: 400 clamp(1.5rem, 2.4vw, 2.25rem)/1.2 var(--display); color: var(--gold); }
+.holder-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.5rem; margin-block: 1.25rem 0.75rem; }
+.holder-nav { position: absolute; z-index: 1; top: 1rem; right: clamp(0.5rem, 3vw, 2.5rem); display: flex; }
+.holder-hint { position: absolute; left: 0; right: 0; bottom: 1rem; text-align: center; color: var(--soft); font-size: 0.875rem; pointer-events: none; }
+
+/* The best cards on the whole screen */
+#showcase { padding: 0; background: #000; }
+#showcase:not([open]) { display: none; }
+.show-screen { position: absolute; inset: 0; overflow: hidden; background: #000; }
+#showcase[data-quiet] { cursor: none; }
+#showcase .holder-nav { transition: opacity 0.6s; }
+#showcase[data-quiet] .holder-nav:not(:focus-within) { opacity: 0; }
+.show { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); align-items: center; gap: 2rem 5vw; padding: 5vh 7vw; animation: dim 1.4s ease-out; }
+.show::before { content: ''; position: absolute; inset: 0; background: radial-gradient(48% 62% at 32% 50%, rgb(var(--light) / 0.26), transparent); }
+.show-art { position: absolute; inset: 0; width: 100%; max-width: none; height: 100%; object-fit: cover; opacity: 0.24; mask-image: radial-gradient(85% 90% at 60% 45%, #000, transparent); animation: drift 14s linear both; }
+.show-stage { position: relative; display: grid; place-items: center; perspective: 1600px; }
+.show-card { width: min(32rem, 78svh * 488 / 680, 100%); aspect-ratio: 488 / 680; border-radius: 4.75% / 3.5%; box-shadow: 0 50px 140px #000; animation: sway 10s cubic-bezier(0.3, 0.1, 0.3, 1) both; }
+.show-card img { width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
+.show-text { position: relative; display: grid; gap: 0.35rem; font-size: 1.125rem; animation: appear 1.6s 0.5s ease-out both; }
+
+/* Practice hands */
+#practice { display: grid; grid-template-rows: auto minmax(0, 1fr); padding: 1.25rem clamp(1rem, 3vw, 3rem) 1rem; background: radial-gradient(80% 60% at 50% 0, rgb(227 199 149 / 0.07), transparent) #040405; }
+#practice header h2 { margin-right: auto; }
+.practice-body { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 1rem; min-height: 0; }
+.practice-table { overflow-y: auto; }
+.practice-start { display: grid; place-content: center; justify-items: center; gap: 0.75rem; min-height: 100%; text-align: center; }
+.practice-start .deck-actions { justify-content: center; padding-block: 0.75rem; }
+.practice-big { font: 400 2rem/1.2 var(--display); }
+.cards-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.75rem; }
+.cards-row .lit { text-align: center; }
+.play-card { display: block; width: min(10.5rem, (100vw - 13rem) / 8); aspect-ratio: 488 / 680; min-height: 0; padding: 0; border-radius: 4.75% / 3.5%; transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1); animation: deal 0.35s ease-out backwards; }
+.play-card img { width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
+.play-card:disabled { opacity: 1; }
+.practice-table .play-card { width: min(8.5rem, 9vw); }
+.play-card.tapped { transform: rotate(90deg) scale(0.78); }
+.practice-hand { padding-top: 1rem; border-top: 1px solid var(--line); }
+
+/* Combos */
+.combos { display: grid; gap: 2.5rem; padding-block: 0.5rem 3rem; }
+.combos h3 { margin-bottom: 1rem; font: 400 1.75rem/1.2 var(--display); }
+.combo { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); align-items: center; gap: 1rem 2.5rem; padding-block: 1.5rem; border-top: 1px solid var(--line); }
+.combo-cards { display: flex; flex-wrap: wrap; gap: 1rem; }
+.combo-cards > li { width: 9.5rem; font-size: 0.9375rem; line-height: 1.3; }
+.combo-cards img, .combo-cards .no-image { width: 100%; aspect-ratio: 488 / 680; margin-bottom: 0.4rem; border-radius: 4.75% / 3.5%; object-fit: cover; }
+.combo-cards .missing img { outline: 1px solid var(--gold); outline-offset: 4px; }
+.combo-cards .missing small { color: var(--gold); }
+.combo-gives { font: 400 1.35rem/1.35 var(--display); }
+.combo-steps { display: grid; gap: 0.75rem; white-space: pre-line; }
+.combo-steps .mana { display: inline; width: 1em; height: 1em; margin-inline: 0.08em; vertical-align: -0.12em; }
+.combo-steps ol { display: grid; gap: 0.4rem; padding-left: 1.25rem; }
+
+/* Share */
+.share { display: grid; gap: 1rem; }
+.share canvas { display: block; width: min(100%, 56svh * 0.8); margin-inline: auto; border: 1px solid var(--line); }
+.share label.check { display: flex; align-items: center; gap: 0.75rem; font-size: 1rem; color: var(--ink); }
+.share label.check input { width: 1.1rem; margin: 0; }
+
+/* A card travelling between its place and the hand */
+::view-transition-group(held-card) { animation-duration: 0.6s; animation-timing-function: cubic-bezier(0.2, 0.75, 0.15, 1); z-index: 1; }
+::view-transition-old(held-card), ::view-transition-new(held-card) { height: 100%; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 0.4s; }
+
+@keyframes dim { from { opacity: 0; } }
+@keyframes drift { from { transform: scale(1.04); } to { transform: scale(1.16) translate(-1.5%, -1.5%); } }
+@keyframes sway { from { opacity: 0; transform: translateX(16vw) rotateY(-48deg); } 18% { opacity: 1; } to { transform: translateX(-1vw) rotateY(13deg); } }
+@keyframes deal { from { opacity: 0; transform: translateY(3rem) rotate(4deg); } }
+@keyframes rise { from { opacity: 0; transform: translateY(5rem); } }
+@keyframes turn-in { from { opacity: 0; transform: translateX(8vw) rotateY(-50deg); } }
+@keyframes pass { from { transform: scale(1.15); } to { transform: scale(1); } }
 @keyframes appear { from { opacity: 0; } }
 @keyframes arrive { from { opacity: 0; transform: rotateX(10deg) rotateY(-55deg) translateY(2rem); } }
 @keyframes slide { from { transform: translateX(3rem); opacity: 0; } }
@@ -484,9 +609,31 @@ button.edition { align-self: start; padding: 0; text-align: left; font-weight: i
   .card-form { grid-template-columns: minmax(0, 1fr); }
   .preview { width: 10rem; justify-self: center; }
   .fields { grid-template-columns: repeat(2, 1fr); }
+  .chapter-open { grid-template-columns: minmax(0, 1fr); align-content: center; min-height: 0; padding-block: 3rem; }
+  .chapter-art { mask-image: linear-gradient(transparent, #000 20%, #000 60%, transparent); }
+  /* Lighter for the phone. */
+  .world-art img, .show-art, .chapter-art { animation: none; }
+  .world-art { mask-image: linear-gradient(#000 40%, transparent 92%); }
+  .deck-tools button { padding-inline: 0 0.75rem; }
+  #holder { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); align-items: start; gap: 1.25rem; padding: 4rem 1.25rem 1rem; }
+  .held { width: min(74vw, 50svh * 488 / 680); }
+  .holder-text { align-content: start; }
+  .holder-hint { display: none; }
+  .holder-nav { left: 0.5rem; right: 0.5rem; justify-content: space-between; }
+  .holder-nav button { padding-inline: 0.5rem; }
+  .show { grid-template-columns: minmax(0, 1fr); align-content: center; padding-top: 4.5rem; text-align: center; }
+  .show-card { width: min(78vw, 58svh * 488 / 680); }
+  .combo { grid-template-columns: minmax(0, 1fr); }
+  .combo-cards { flex-wrap: nowrap; overflow-x: auto; padding: 5px; }
+  .combo-cards > li { flex: none; width: 8.5rem; }
+  #practice header { gap: 0; }
+  #practice header h2 { min-width: 0; font-size: 1.4rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #practice header button { flex: none; margin: 0; padding-inline: 0.5rem; white-space: nowrap; }
+  .practice-hand .cards-row { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; }
+  .practice-hand .cards-row > li { flex: none; }
+  .play-card { width: 36vw; }
+  .practice-table .play-card { width: 21vw; }
   dialog { padding-inline: 1.1rem; }
   dialog footer { margin-inline: -1.1rem; padding-inline: 1.1rem; }
 }
-@media (prefers-reduced-motion: reduce) {
-  *, ::before, ::after { animation: none !important; transition: none !important; }
-}
+:root[data-still] *, :root[data-still] *::before, :root[data-still] *::after { animation: none !important; transition: none !important; }

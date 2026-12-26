@@ -246,14 +246,15 @@ def summary(conn: sqlite3.Connection, condition: str = "", args: tuple = (), com
         + ", COALESCE(SUM(e.quantity * (c.colors = '')), 0) AS C, "
         f"COALESCE(SUM(e.quantity * (length(c.colors) > 1)), 0) AS M {source}", args).fetchone()
     covers = conn.execute(
-        f"SELECT c.image, MAX({unit_price('eur')}) AS price {source} "
+        f"SELECT c.image, c.name, c.artist, MAX({unit_price('eur')}) AS price {source} "
         "GROUP BY c.oracle_id HAVING c.image IS NOT NULL "
-        "ORDER BY instr(?, c.oracle_id) > 0 DESC, price DESC NULLS LAST LIMIT 3", (*args, commander))
+        "ORDER BY instr(?, c.oracle_id) > 0 DESC, price DESC NULLS LAST LIMIT 3", (*args, commander)).fetchall()
     result = dict(totals)
     return {
         "colors": {c: result.pop(c) for c in "WUBRGCM"},
         **result,
         "covers": [row["image"] for row in covers],
+        "face": {k: covers[0][k] for k in ("image", "name", "artist")} if covers else None,
     }
 
 
@@ -268,6 +269,13 @@ def decks(conn: sqlite3.Connection) -> list[dict]:
     rows = conn.execute("SELECT id, name, commander FROM decks ORDER BY name COLLATE NOCASE").fetchall()
     return [{"id": d["id"], "name": d["name"], "commanders": commanders(conn, d),
              **summary(conn, "WHERE e.deck_id = ?", (d["id"],), d["commander"])} for d in rows]
+
+
+def cards_of(conn: sqlite3.Connection, deck: int) -> list[dict]:
+    """Every entry of a deck, the commander first and then the most valuable."""
+    source = ENTRY.replace("SELECT e.id,", "SELECT e.id, c.cmc,", 1)
+    return [dict(r) for r in conn.execute(
+        f"{source} WHERE e.deck_id = ? ORDER BY commander DESC, eur DESC NULLS LAST, e.id", (deck,))]
 
 
 def delete_deck(conn: sqlite3.Connection, id: int) -> bool:

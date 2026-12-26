@@ -12,8 +12,10 @@ import { Collections, type Opened } from './Collections'
 import { EditionsDialog } from './EditionsDialog'
 import { EditDialog } from './EditDialog'
 import { Extras } from './Extras'
+import { flyHome, flyOut, notePress } from './fly'
 import { Galaxy } from './Galaxy'
 import { Hero } from './Hero'
+import { Holder } from './Holder'
 import { ImportDialog } from './ImportDialog'
 import { ManaFilter } from './ManaFilter'
 import { MoveMenu } from './MoveMenu'
@@ -21,7 +23,10 @@ import { PhoneDialog } from './PhonePanel'
 import { PreconDialog } from './PreconDialog'
 import { ScanDialog } from './ScanDialog'
 import { SelectionBar, type Action, type Picked } from './SelectionBar'
+import { Showcase } from './Showcase'
+import { slide } from './sound'
 import { fulfil } from './WishlistPanel'
+import { colorsOf, World } from './World'
 
 const NO_FILTERS = { q: '', color: '', rarity: '', set_code: '', location: '', unconfirmed: false }
 const PAGE_SIZE = 60
@@ -53,7 +58,9 @@ export function App() {
   const [asking, setAsking] = useState(false)
   const [advised, setAdvised] = useState<number | null>(null) // the deck; 0 is all the cards
   const [advising, setAdvising] = useState(false)
+  const [holding, setHolding] = useState<Entry | null>(null)
   const [editing, setEditing] = useState<Entry | null>(null)
+  const [showing, setShowing] = useState<{ deck: string | null; name: string } | null>(null)
   const [error, setError] = useState('')
   const reload = useCallback(() => setVersion((v) => v + 1), [])
 
@@ -144,6 +151,12 @@ export function App() {
   const listName = opened === 'all' ? 'your collection' : opened === '0' ? 'your singles'
     : decks.find((d) => String(d.id) === opened)?.name ?? ''
 
+  function hold(entry: Entry) {
+    slide()
+    flyOut(() => setHolding(entry))
+  }
+  const putBack = () => flyHome(() => { setHolding(null); setEditing(null) })
+
   function select(action: Action | null) {
     setSelecting(action)
     setPicked(new Map())
@@ -192,7 +205,9 @@ export function App() {
     return () => clearTimeout(timer)
   }, [message])
 
-  const mood = editing ? editing.colors : 'CM'.includes(filters.color) ? '' : filters.color
+  const openDeck = decks.find((d) => String(d.id) === opened)
+  const mood = holding ? holding.colors : filters.color ? ('CM'.includes(filters.color) ? '' : filters.color)
+    : openDeck ? colorsOf(openDeck) : ''
   const downloading = !!status?.step.startsWith('Download')
 
   // Lets the shine on foil cards follow the pointer.
@@ -205,8 +220,10 @@ export function App() {
   }
 
   return (
-    <div className={asking ? 'app with-panel' : 'app'} onPointerMove={shine}>
+    <div className={asking ? 'app with-panel' : 'app'} onPointerMove={shine}
+      onClickCapture={(e) => notePress(e.target)}>
       <Galaxy counts={stats?.colors} focus={mood} panel={asking} />
+      <World deck={openDeck} />
       <header className="top">
         <strong className="logo">mtgDB</strong>
         <input type="search" aria-label="Search your collection" placeholder="Search your cards by name, type, deck or note"
@@ -223,7 +240,7 @@ export function App() {
       </header>
 
       <main>
-        <Hero card={featured} stats={stats} history={history} currency={currency} onOpen={setEditing} />
+        <Hero card={featured} stats={stats} history={history} currency={currency} onOpen={hold} />
 
         {status?.running && (
           <div className="notice" role="status">
@@ -246,6 +263,7 @@ export function App() {
             onOpen={open} onChanged={reload} onAdd={(deck) => setAdding({ draft: { deck } })} onImport={setImporting}
             onEditions={() => setChangingEditions(true)} onPrecon={() => setAddingPrecon(true)}
             version={version} onScan={() => (ON_PC ? setWithPhone('') : setScanning(''))} onSelect={select}
+            onShowcase={(deck, name) => setShowing({ deck, name })}
             onAdvice={(deck) => { setAdvised(deck); setAdvising(true) }}>
             <search className="filters">
               <input type="search" className="list-search" value={filters.q} onChange={(e) => filter({ q: e.target.value })}
@@ -297,7 +315,7 @@ export function App() {
               {page?.items.map((entry) => (
                 <li key={entry.id} className={picked.has(entry.id) ? 'picked' : undefined}>
                   <button className="card" aria-pressed={selecting ? picked.has(entry.id) : undefined}
-                    onClick={() => (selecting ? pick(entry, picked.has(entry.id) ? 0 : entry.quantity) : setEditing(entry))}>
+                    onClick={() => (selecting ? pick(entry, picked.has(entry.id) ? 0 : entry.quantity) : hold(entry))}>
                     <span className={`art ${entry.finish !== 'nonfoil' ? 'foil' : ''}`}>
                       {entry.image ? <img src={entry.image} alt="" loading="lazy" onLoad={markLoaded} /> : entry.name}
                     </span>
@@ -345,7 +363,7 @@ export function App() {
         </footer>
       </main>
 
-      <Ask open={asking} currency={currency} onOpen={setEditing} onAdd={(card) => setAdding({
+      <Ask open={asking} currency={currency} onOpen={hold} onAdd={(card) => setAdding({
         card: { ...card, matched: card.name, lang: 'en' },
         draft: {
           card_id: card.card_id,
@@ -391,9 +409,12 @@ export function App() {
         decks={decks} deck={decks.find((d) => String(d.id) === opened)} onPick={setPicked} onCancel={() => select(null)}
         onDone={(text) => { select(null); changed(text) }} />}
       {message && <p className="toast" role="status">{message}</p>}
+      {showing && <Showcase {...showing} currency={currency} onClose={() => setShowing(null)} />}
+      {holding && <Holder entry={holding} list={page?.items ?? []} currency={currency} onChange={setHolding}
+        onEdit={() => setEditing(holding)} onClose={putBack} />}
       {editing && <EditDialog key={editing.id} entry={editing} currency={currency}
         locations={stats?.locations ?? []} decks={decks} onClose={() => setEditing(null)} onCommander={reload}
-        onSaved={() => { setEditing(null); reload() }} />}
+        onSaved={() => { putBack(); reload() }} />}
     </div>
   )
 }

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { largeOf, markLoaded, money, type Currency, type DayValue, type Entry, type Stats } from './api'
+import { isStill } from './motion'
 
 /** The value of the whole collection next to its most valuable card. */
 export function Hero({ card, stats, history, currency, onOpen }: {
@@ -13,9 +14,8 @@ export function Hero({ card, stats, history, currency, onOpen }: {
 
   // The card leans towards the mouse, wherever it is on the page.
   useEffect(() => {
-    const still = matchMedia('(prefers-reduced-motion: reduce)')
     const move = (event: PointerEvent) => {
-      if (still.matches || event.pointerType === 'touch') return
+      if (isStill() || event.pointerType === 'touch') return
       section.current?.style.setProperty('--lean-x', String((event.clientX / innerWidth) * 2 - 1))
       section.current?.style.setProperty('--lean-y', String((event.clientY / innerHeight) * 2 - 1))
     }

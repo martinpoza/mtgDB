@@ -85,6 +85,7 @@ export interface Summary {
   unconfirmed: number
   colors: Record<string, number>
   covers: string[] // images of the commander and the most valuable cards
+  face: { image: string; name: string; artist: string } | null // the first of them
 }
 
 export interface Deck extends Summary {
@@ -172,6 +173,23 @@ export interface Analysis {
   commander: string[]
   candidates: { oracle_id: string; name: string; image: string | null }[]
   formats: { format: string; legal: boolean; unsure: boolean; problems: { text: string; cards: string[] }[] }[]
+}
+
+/** A known combo, and which of its cards the deck has. */
+export interface Combo {
+  id: string
+  cards: { oracle_id: string; name: string; image: string | null; here: boolean; owned: number; eur: number | null; usd: number | null }[]
+  gives: string[]
+  needs: string[]
+  before: string
+  mana: string
+  steps: string[]
+  url: string
+}
+
+export interface DeckCombos {
+  ready: Combo[]
+  almost: Combo[] // one card is missing
 }
 
 /** A card of a deck to build, and where the owned copies are. */

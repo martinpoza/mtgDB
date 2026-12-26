@@ -20,6 +20,10 @@ Catalog for a Magic: The Gathering collection. It runs on your own PC and uses c
 - Scans cards with a webcam or phone camera, or from photos. It reads the title and the small print on your PC, so it is free and no picture leaves it.
 - Follows the price of each card, shows the biggest rises and drops, and compares what you paid with today's value.
 - Analyses a deck: mana curve, colors, types and the formats where it is legal. It also says what you are missing to build a deck, and its cost.
+- Lets you practise with a deck: draw opening hands, take mulligans and play the first turns.
+- Finds the known combos of a deck, and those that are one card away, with the price of that card.
+- Makes a picture of a deck to send to your friends, and copies its list.
+- Shows each deck with the art of its commander, lets you turn a card in your hand, and has a full-screen showcase of your best cards.
 - Keeps a wishlist with target prices, lists your spare copies and says whether a trade is fair.
 - Shows how much of each set you have and what it costs to finish it.
 - Makes backups by itself and lets you go back to any of them.
@@ -56,6 +60,14 @@ It works with word lists, not AI, so it does not follow a conversation and an un
 It needs [Claude Code](https://claude.com/download) signed in with your Claude plan, and counts toward the limits of that plan. It never uses an API key. If your account has usage credits turned on, mtgDB stops as soon as Claude reports using them; to be certain that nothing is ever charged, turn them off in the settings of claude.ai, under Usage.
 
 Claude can be wrong about a rule or a card, so check before you buy.
+
+## Motion and sound
+
+Under **Decks and singles**, **Motion on/off** decides whether the page moves. Until you choose, it follows your computer: Windows calls it *Animation effects*. **Sound on/off** adds soft card sounds and a quiet background tone. It starts off.
+
+## Combos
+
+**Find combos**, inside a deck, sends the names of its cards to [Commander Spellbook](https://commanderspellbook.com), a free public service, and nothing else about you. The answer is kept on your PC for a week, or until the deck changes.
 
 ## Scan cards
 
